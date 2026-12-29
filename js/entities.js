@@ -55,6 +55,21 @@ class Worm {
 
   update(dt, terrain) {
     if (!this.alive) return;
+    // 갈고리에 매달려 당겨지는 중에는 속도(vx/vy)를 전적으로 갈고리 쪽에서 매 프레임
+    // 정해준다. 여기서 평소처럼 중력을 더하고 착지 판정을 하면, 아직 땅 위에 있던
+    // 발밑이 그대로 "착지"로 재판정되어 onGround가 곧바로 true로 되돌아가고, 그래서
+    // 당기는 로직이 "이미 땅이네" 하고 즉시 멈춰버리는 버그가 있었다. 매달린 동안은
+    // 위치만 그대로 옮기고 중력/착지 로직 전체를 건너뛴다.
+    if (this._grappled) {
+      this.x = Math.max(WORM_RADIUS, Math.min(terrain.w - WORM_RADIUS, this.x + this.vx * dt));
+      this.y += this.vy * dt;
+      this.animPhase += dt * 4;
+      if (this.y > terrain.h + 60) {
+        this.hp = 0;
+        this.alive = false;
+      }
+      return;
+    }
     const moving = Math.abs(this.vx) > 5 || !this.onGround;
     if (this.onGround && (this._walking)) this.animPhase += dt * 9;
     else if (!this.onGround) this.animPhase += dt * 4;
@@ -76,7 +91,10 @@ class Worm {
       const range = Math.max(60, Math.ceil(ny - this.y) + 40);
       const surf = terrain.localSurfaceNear(this.x, this.y, range);
       if (surf != null) {
-        this.y = surf - 0.1;
+        // 살짝 "+" 쪽으로(지형 쪽으로) 파고들게 한다: isSolid()가 정수 좌표를 내림(truncate)
+        // 해서 보기 때문에, 반대로 "-"를 주면 픽셀 경계에서 한 칸 모자라 허공으로 판정되어
+        // 매 프레임 재검증(solidFootprint)에 걸려 다시 onGround=false가 되는 버그가 있었다.
+        this.y = surf + 0.1;
         this.vy = 0;
         this.onGround = true;
         this.vx *= Math.max(0, 1 - 10 * dt);
@@ -92,6 +110,13 @@ class Worm {
     if (this.y > terrain.h + 60) {
       this.hp = 0;
       this.alive = false;
+    }
+    // 안전장치: 위 로직의 어떤 경로로든 onGround=true인데 실제 발밑이 완전히 허공인 상태가
+    // 남아있으면(붕 뜬 것처럼 보임) 낙하로 전환한다. 방금 착지시킨 지점은 픽셀 경계상에서
+    // 발밑 정확히 1px 안쪽일 수 있으므로, 착지 로직과 충돌해 매 프레임 떨리지 않도록
+    // ±1px 여유를 둔다(완전히 비어있을 때만, 즉 진짜 허공일 때만 걸러낸다).
+    if (this.onGround && !terrain.solidFootprint(this.x, this.y + WORM_RADIUS - 1) && !terrain.solidFootprint(this.x, this.y + WORM_RADIUS + 1)) {
+      this.onGround = false;
     }
   }
 
@@ -111,7 +136,7 @@ class Worm {
     const headClear = !terrain.isSolid(nx, groundNow - 6) && !terrain.isSolid(nx, groundNow - WORM_RADIUS * 2);
     if (climbable && headClear) {
       this.x = nx;
-      this.y = groundNow - 0.1;
+      this.y = groundNow + 0.1;
     }
   }
 

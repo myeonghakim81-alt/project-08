@@ -236,37 +236,71 @@
     tutorialHint.classList.add('hidden');
   }
 
-  // ---------- 갈고리(그래플링 훅): 미사일로 땅이 파인 틈을 건너가는 용도 ----------
-  // 무기 조준각(위쪽 방향만 가능)을 그대로 쓰면 평평한 구덩이 건너편처럼 "조준선상에
-  // 아무 장애물도 없는" 흔한 상황에서 전혀 안 걸린다. 그래서 조준각과 무관하게, 바라보는
-  // 방향으로 착지 가능한 가장 가까운 지점을 직접 지형에서 찾는다(구덩이 바닥은 건너뛴다).
-  function findGrappleTarget(p, terrain) {
-    const dir = p.facing;
-    for (let d = 48; d <= GRAPPLE_MAX_LENGTH; d += 10) {
-      const x = p.x + dir * d;
-      if (x < WORM_RADIUS || x > terrain.w - WORM_RADIUS) break;
-      const surf = terrain.localSurfaceNear(x, p.y, 260);
-      if (surf == null) continue; // 범위 안에 지형이 전혀 없음(구덩이 한복판) - 계속 더 멀리 탐색
-      if (surf - p.y > 140) continue; // 너무 깊은 구덩이 바닥 - 그냥 지나쳐서 반대편 턱을 찾는다
-      return { x, y: surf };
-    }
-    return null;
-  }
+  // ---------- 갈고리(그래플링 훅): 미사일처럼 조준한 방향으로 실제로 날아가서,
+  // 지형이나 적 누들에 꽂히면 그 지점으로 당겨준다. 못 맞히면 그냥 사라진다. ----------
   function fireGrapple() {
     if (game.state !== 'PLAYING' || game.grapple) return;
-    const target = findGrappleTarget(game.player, game.terrain);
-    if (!target) return;
-    game.grapple = { anchorX: target.x, anchorY: target.y - 4 };
-    game.player.onGround = false; // 바로 당겨지기 시작하도록
+    const p = game.player;
+    const m = p.muzzle;
+    game.grapple = {
+      state: 'flying',
+      x: m.x,
+      y: m.y,
+      vx: Math.cos(p.aimAngle) * GRAPPLE_SPEED,
+      vy: Math.sin(p.aimAngle) * GRAPPLE_SPEED,
+      traveled: 0,
+      anchorEnemy: null,
+      anchorX: 0,
+      anchorY: 0,
+    };
   }
   function releaseGrapple() { game.grapple = null; }
 
   function updateGrapple(dt) {
-    if (!game.grapple) return;
+    const gr = game.grapple;
+    if (!gr) return;
     const p = game.player;
+
+    if (gr.state === 'flying') {
+      // 조준각은 "정면 수평보다 아래"를 표현 못 해서(발사 모델의 한계) 완전 직선으로만 날리면
+      // 같은 높이에 서 있는 적 누들은 항상 훌쩍 넘겨버린다. 무기처럼 약하게 중력을 받아 서서히
+      // 가라앉게 해서, 평지에 서 있는 상대도 자연스럽게 맞힐 수 있게 한다.
+      gr.vy += GRAVITY * 0.85 * dt;
+      const stepLen = Math.hypot(gr.vx, gr.vy) * dt;
+      const subSteps = Math.max(1, Math.ceil(stepLen / 6)); // 6px 단위로 쪼개 얇은 지형/적을 관통하지 않게
+      for (let s = 0; s < subSteps; s++) {
+        gr.x += (gr.vx * dt) / subSteps;
+        gr.y += (gr.vy * dt) / subSteps;
+        gr.traveled += stepLen / subSteps;
+        const hitEnemy = game.enemies.find((en) => en.alive && Math.hypot(en.x - gr.x, en.y - en.noodle.thickness - gr.y) < WORM_RADIUS + 7);
+        if (hitEnemy) {
+          gr.state = 'attached';
+          gr.anchorEnemy = hitEnemy;
+          p.onGround = false;
+          break;
+        }
+        if (game.terrain.isSolid(gr.x, gr.y)) {
+          gr.state = 'attached';
+          gr.anchorX = gr.x;
+          gr.anchorY = gr.y;
+          p.onGround = false;
+          break;
+        }
+        if (gr.traveled >= GRAPPLE_MAX_LENGTH || gr.x < 0 || gr.x > game.levelWidth) {
+          game.grapple = null;
+          return;
+        }
+      }
+      return;
+    }
+
+    // attached: 플레이어를 당긴다. 적에게 걸렸으면 적의 현재 위치를 계속 추적.
+    if (gr.anchorEnemy && !gr.anchorEnemy.alive) { game.grapple = null; return; }
+    const ax = gr.anchorEnemy ? gr.anchorEnemy.x : gr.anchorX;
+    const ay = gr.anchorEnemy ? gr.anchorEnemy.y - gr.anchorEnemy.noodle.thickness : gr.anchorY;
     if (p.onGround) { game.grapple = null; return; }
-    const dx = game.grapple.anchorX - p.x;
-    const dy = game.grapple.anchorY - p.y;
+    const dx = ax - p.x;
+    const dy = ay - p.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
     if (dist < WORM_RADIUS + 8) { game.grapple = null; return; }
     p.vx = (dx / dist) * GRAPPLE_PULL_SPEED;
@@ -342,6 +376,7 @@
     if (game.state !== 'PLAYING') return;
     inputTick(dt);
     updateGrapple(dt);
+    game.player._grappled = !!(game.grapple && game.grapple.state === 'attached');
 
     game.player.update(dt, game.terrain);
     game.enemies.forEach((en) => en.update(dt, game.terrain));
@@ -440,19 +475,30 @@
     game.flag.draw(ctx);
     game.enemies.forEach((en) => en.draw(ctx, false));
     if (game.grapple) {
+      const gr = game.grapple;
       const p = game.player;
+      const hookX = gr.state === 'flying' ? gr.x : (gr.anchorEnemy ? gr.anchorEnemy.x : gr.anchorX);
+      const hookY = gr.state === 'flying' ? gr.y : (gr.anchorEnemy ? gr.anchorEnemy.y - gr.anchorEnemy.noodle.thickness : gr.anchorY);
       ctx.save();
       ctx.strokeStyle = '#d8b878';
       ctx.lineWidth = 2;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(p.x, p.y - p.noodle.thickness - 4);
-      ctx.lineTo(game.grapple.anchorX, game.grapple.anchorY);
+      ctx.lineTo(hookX, hookY);
       ctx.stroke();
-      ctx.fillStyle = '#8a8a8a';
+      ctx.save();
+      ctx.translate(hookX, hookY);
+      ctx.rotate(Math.atan2(gr.vy || 1, gr.vx || 1));
+      ctx.fillStyle = '#9a9a9a';
       ctx.beginPath();
-      ctx.arc(game.grapple.anchorX, game.grapple.anchorY, 3.5, 0, Math.PI * 2);
+      ctx.moveTo(-5, -4);
+      ctx.lineTo(5, 0);
+      ctx.lineTo(-5, 4);
+      ctx.lineTo(-2, 0);
+      ctx.closePath();
       ctx.fill();
+      ctx.restore();
       ctx.restore();
     }
     game.player.draw(ctx, true);

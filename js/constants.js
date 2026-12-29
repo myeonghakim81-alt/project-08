@@ -54,7 +54,7 @@ const TEAM_COLORS = {
 const NOODLE_BASE = { fill: '#f3d89a', dark: '#c99c4e', glossy: 'rgba(255,255,255,0.55)' };
 
 // 갈고리(그래플링 훅)
-const GRAPPLE_SPEED = 900;
+const GRAPPLE_SPEED = 520;
 const GRAPPLE_MAX_LENGTH = 420;
 const GRAPPLE_PULL_SPEED = 360;
 const GRAPPLE_SWING_ACCEL = 900;

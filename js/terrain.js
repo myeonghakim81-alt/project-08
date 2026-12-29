@@ -116,10 +116,15 @@ class Terrain {
 
   // 폭발로 지형을 들쭉날쭉하게 깎다 보면 폭 1~2px짜리 뾰족한 파편이 남을 수 있는데,
   // 이런 걸 "디딜 수 있는 바닥"으로 오판하면 실제로는 허공인데 멈춰 서는(붕 뜬 것처럼
-  // 보이는) 버그가 생긴다. 발밑 판정은 좌우로 약간 폭을 두고 전부 단단해야만 인정한다.
+  // 보이는) 버그가 생긴다. 중심 지점은 정확히 이 y에서 단단해야 하고(실제 접지점이므로
+  // y에 여유를 두면 안 됨 — 두었더니 바닥보다 몇 px 위에 뜬 채로 "착지"해버리는 버그가
+  // 났었다), 좌우 지점만 완만한 경사를 허용하기 위해 ±2px 정도의 여유를 둔다.
   solidFootprint(x, y) {
     const xi = x | 0;
-    return this.isSolid(xi - 3, y) && this.isSolid(xi, y) && this.isSolid(xi + 3, y);
+    const yi = y | 0;
+    if (!this.isSolid(xi, yi)) return false;
+    const sideOk = (cx) => this.isSolid(cx, yi - 2) || this.isSolid(cx, yi - 1) || this.isSolid(cx, yi) || this.isSolid(cx, yi + 1) || this.isSolid(cx, yi + 2);
+    return sideOk(xi - 3) && sideOk(xi + 3);
   }
 
   // x 위치에서 가장 위쪽(처음 만나는) 지면 y좌표. 없으면 바닥(h) 반환
@@ -147,7 +152,11 @@ class Terrain {
       return null;
     }
     for (let y = start; y >= start - maxRange; y--) {
-      if (!footSolid(y)) return y;
+      // footSolid(y)가 처음으로 false가 되는 지점을 찾으면, 그 바로 한 칸 아래(y+1)가
+      // "아직 단단했던 마지막 지점" = 진짜 표면이다. y를 그대로 반환하면 표면보다 1px
+      // 위에 서게 되어, 매 프레임 재착지 판정할 때마다 그 1px 차이로 착지↔낙하가
+      // 번갈아 반복되는(캐릭터가 미세하게 붕 떴다 안 떴다 하는) 버그가 있었다.
+      if (!footSolid(y)) return y + 1;
     }
     return start - maxRange;
   }
