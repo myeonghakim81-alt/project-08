@@ -36,8 +36,10 @@ class Worm {
     const dy = wy - headY;
     if (Math.abs(dx) > 4) this.facing = dx >= 0 ? 1 : -1;
     const rawAngle = Math.atan2(dy, dx);
-    let elevation = this.facing === 1 ? -rawAngle : Math.PI + rawAngle;
-    elevation = ((elevation % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    // elevation 모델은 0~PI(정면 수평~후방 수평)만 지원한다. 마우스가 정면 기준 수평보다
+    // 아래(지원 범위 밖)를 가리키면 음수가 나오는데, 이전엔 여기서 2π로 wrap해버려
+    // 거의 정반대 방향(후방 근처)으로 clamp되는 버그가 있었다. wrap 없이 바로 clamp.
+    const elevation = this.facing === 1 ? -rawAngle : Math.PI + rawAngle;
     this.elevation = Math.max(Math.PI * 0.05, Math.min(Math.PI * 0.95, elevation));
     this.updateAimAngle();
   }
@@ -67,8 +69,12 @@ class Worm {
       this.vx = 0;
     }
     if (terrain.isSolid(this.x, ny + WORM_RADIUS)) {
-      // 실제 지표면 높이로 정확히 스냅(이전엔 매 프레임 중력만큼 조금씩 파고드는 버그가 있었음)
-      this.y = terrain.groundHeightAt(this.x) - 0.1;
+      // 실제 지표면 높이로 정확히 스냅. groundHeightAt()은 폭발로 생긴 크레이터/오버행 위에서
+      // 엉뚱한(훨씬 위쪽) 지점을 찾아내 캐릭터가 지형 속에 파묻혀 보이는 버그가 있었으므로,
+      // 현재 위치 근처만 훑는 localSurfaceNear()로 대체.
+      const range = Math.max(40, Math.ceil(ny - this.y) + 20);
+      const surf = terrain.localSurfaceNear(this.x, this.y, range);
+      this.y = (surf != null ? surf : ny) - 0.1;
       this.vy = 0;
       this.onGround = true;
       this.vx *= Math.max(0, 1 - 10 * dt);
@@ -92,9 +98,10 @@ class Worm {
     }
     const step = dir * WORM_MOVE_SPEED * this.noodle.speedMul * dt;
     const nx = Math.max(WORM_RADIUS, Math.min(terrain.w - WORM_RADIUS, this.x + step));
-    const groundNow = terrain.groundHeightAt(nx);
-    const curGround = terrain.groundHeightAt(this.x);
-    const climbable = Math.abs(groundNow - curGround) <= 18;
+    // groundHeightAt()은 크레이터/오버행 위에서 틀린 지점을 찾을 수 있어 현재 y 근처만 훑는다
+    const groundNow = terrain.localSurfaceNear(nx, this.y, 40);
+    if (groundNow == null) return; // 바로 앞이 낭떠러지면 걷지 않고 멈춤(걸어서 떨어지지 않게)
+    const climbable = Math.abs(groundNow - this.y) <= 18;
     const headClear = !terrain.isSolid(nx, groundNow - 6) && !terrain.isSolid(nx, groundNow - WORM_RADIUS * 2);
     if (climbable && headClear) {
       this.x = nx;

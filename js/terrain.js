@@ -115,12 +115,33 @@ class Terrain {
   }
 
   // x 위치에서 가장 위쪽(처음 만나는) 지면 y좌표. 없으면 바닥(h) 반환
+  // 주의: 폭발로 생긴 크레이터/오버행이 있으면 이 값이 실제 발밑 바닥이 아닐 수 있다(아래 localSurfaceNear 참고).
+  // 스폰/깃발처럼 아직 지형이 멀쩡한 시점에만 쓸 것.
   groundHeightAt(x) {
     const xi = Math.max(0, Math.min(this.w - 1, x | 0));
     for (let y = 0; y < this.h; y++) {
       if (this.solid[y * this.w + xi] === 1) return y;
     }
     return this.h;
+  }
+
+  // 폭발로 오버행/크레이터가 생긴 뒤에도 안전하게 쓸 수 있는 발밑 탐색:
+  // 캐릭터의 "현재" y 근처(nearY)에서 가까운 표면만 찾는다(전체 컬럼을 위에서부터 훑지 않음).
+  // 이미 묻혀 있으면 위로, 공중이면 아래로 훑어서 첫 경계를 반환. 범위 안에 없으면 null(낭떠러지로 간주).
+  localSurfaceNear(x, nearY, maxRange) {
+    const xi = Math.max(0, Math.min(this.w - 1, x | 0));
+    const footSolid = (y) => this.isSolid(xi, y + WORM_RADIUS);
+    const start = Math.max(0, Math.min(this.h - 1, nearY | 0));
+    if (!footSolid(start)) {
+      for (let y = start; y <= start + maxRange; y++) {
+        if (footSolid(y)) return y;
+      }
+      return null;
+    }
+    for (let y = start; y >= start - maxRange; y--) {
+      if (!footSolid(y)) return y;
+    }
+    return start - maxRange;
   }
 
   explodeAt(cx, cy, radius) {
