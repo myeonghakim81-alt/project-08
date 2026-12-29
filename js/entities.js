@@ -29,6 +29,19 @@ class Worm {
     this.aimAngle = this.facing === 1 ? -this.elevation : -(Math.PI - this.elevation);
   }
 
+  // 마우스/포인터 위치(월드 좌표)를 보고 직접 조준: 더 직관적인 데스크톱 조작용
+  setAimFromWorld(wx, wy) {
+    const headY = this.y - this.noodle.thickness - 4;
+    const dx = wx - this.x;
+    const dy = wy - headY;
+    if (Math.abs(dx) > 4) this.facing = dx >= 0 ? 1 : -1;
+    const rawAngle = Math.atan2(dy, dx);
+    let elevation = this.facing === 1 ? -rawAngle : Math.PI + rawAngle;
+    elevation = ((elevation % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    this.elevation = Math.max(Math.PI * 0.05, Math.min(Math.PI * 0.95, elevation));
+    this.updateAimAngle();
+  }
+
   get muzzle() {
     return { x: this.x + Math.cos(this.aimAngle) * (this.noodle.length + 4), y: this.y - this.noodle.thickness - 4 + Math.sin(this.aimAngle) * (this.noodle.length + 4) };
   }
@@ -54,9 +67,8 @@ class Worm {
       this.vx = 0;
     }
     if (terrain.isSolid(this.x, ny + WORM_RADIUS)) {
-      let gy = ny;
-      while (gy < terrain.h && !terrain.isSolid(this.x, gy + WORM_RADIUS)) gy++;
-      this.y = gy;
+      // 실제 지표면 높이로 정확히 스냅(이전엔 매 프레임 중력만큼 조금씩 파고드는 버그가 있었음)
+      this.y = terrain.groundHeightAt(this.x) - 0.1;
       this.vy = 0;
       this.onGround = true;
       this.vx *= Math.max(0, 1 - 10 * dt);
@@ -112,6 +124,15 @@ class Worm {
     const groundY = this.y;
     const bob = this.onGround ? Math.sin(this.animPhase) * 1.4 : 0;
 
+    // 바닥 그림자
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.ellipse(this.x, groundY + 2, n.length * 0.55, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
     ctx.save();
     ctx.translate(this.x, groundY - n.thickness * 0.75 + bob);
 
@@ -151,6 +172,12 @@ class Worm {
     ctx.strokeStyle = colors.dark;
     ctx.lineWidth = 1.4;
     ctx.stroke();
+    // 윤기(하이라이트) - 몸통 위쪽을 따라 가늘게
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = Math.max(1, n.thickness * 0.22);
+    ctx.beginPath();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y - n.thickness * 0.28) : ctx.lineTo(p.x, p.y - n.thickness * 0.28)));
+    ctx.stroke();
 
     // 넙적한 누들: 몸통 위에 리본 하이라이트
     if (n.flatShape) {
@@ -172,11 +199,29 @@ class Worm {
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#1a1a1a';
+    // 볼 터치(귀여움 추가)
+    ctx.fillStyle = 'rgba(255,120,140,0.35)';
     ctx.beginPath();
-    ctx.arc(head.x + dir * headR * 0.35, head.y - headR * 0.25, 1.7, 0, Math.PI * 2);
-    ctx.arc(head.x + dir * headR * 0.35, head.y + headR * 0.2, 1.7, 0, Math.PI * 2);
+    ctx.arc(head.x - dir * headR * 0.25, head.y + headR * 0.3, headR * 0.3, 0, Math.PI * 2);
     ctx.fill();
+
+    // 눈(흰자+눈동자+하이라이트)
+    const eyeX = head.x + dir * headR * 0.4;
+    [-1, 1].forEach((s) => {
+      const ey = head.y + s * headR * 0.32;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(eyeX, ey, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1a1a1a';
+      ctx.beginPath();
+      ctx.arc(eyeX + dir * 0.6, ey, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath();
+      ctx.arc(eyeX + dir * 0.9, ey - 0.6, 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    });
 
     // 조준 중인 방향(가늘고 긴 가이드선)
     if (isActive) {

@@ -23,6 +23,7 @@
   const restartBtn = document.getElementById('restart-btn');
   const noodlePicker = document.getElementById('noodle-picker');
   const diffPicker = document.getElementById('diff-picker');
+  const tutorialHint = document.getElementById('tutorial-hint');
 
   const CHARGE_RATE = 1 / 1.1;
   const MIN_FIRE_CHARGE = 0.28;
@@ -144,6 +145,15 @@
     stageClearScreen.classList.add('hidden');
     gameoverScreen.classList.add('hidden');
     Poki.gameplayStart();
+
+    if (stageNum === 1 && !game.tutorialShown) {
+      game.tutorialShown = true;
+      tutorialHint.classList.remove('hidden');
+      clearTimeout(tutorialHint._t);
+      tutorialHint._t = setTimeout(() => tutorialHint.classList.add('hidden'), 6000);
+    } else {
+      tutorialHint.classList.add('hidden');
+    }
   }
 
   // ---------- UI 업데이트 ----------
@@ -221,6 +231,7 @@
     fireProjectile(game.player, game.charge, game.weaponKey);
     game.charging = false;
     game.charge = 0;
+    tutorialHint.classList.add('hidden');
   }
 
   window.addEventListener('keydown', (e) => {
@@ -256,6 +267,17 @@
   bindHold(document.getElementById('btn-aim-down'), () => (held.aimDown = true), () => (held.aimDown = false));
   bindHold(weaponBtn, doWeaponSwitch);
   bindHold(document.getElementById('btn-fire'), startCharge, releaseFire);
+
+  // 데스크톱: 마우스로 바로 조준 + 클릭(혹은 스페이스)으로 발사 — 훨씬 직관적인 조작
+  canvas.addEventListener('pointermove', (ev) => {
+    if (ev.pointerType !== 'mouse' || game.state !== 'PLAYING') return;
+    const rect = canvas.getBoundingClientRect();
+    const localX = (ev.clientX - rect.left) * (CANVAS_W / rect.width);
+    const localY = (ev.clientY - rect.top) * (CANVAS_H / rect.height);
+    game.player.setAimFromWorld(localX + game.camera.x, localY);
+  });
+  canvas.addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'mouse') startCharge(); });
+  window.addEventListener('pointerup', (ev) => { if (ev.pointerType === 'mouse') releaseFire(); });
 
   const AIM_SPEED = 1.7;
   function inputTick(dt) {
@@ -327,17 +349,36 @@
 
   // ---------- 렌더링 ----------
   function drawBackground() {
+    // 식탁보 위의 그릇 안을 내려다보는 느낌의 따뜻한 배경
     const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-    grad.addColorStop(0, '#0d1a33');
-    grad.addColorStop(1, '#1c2d4a');
+    grad.addColorStop(0, '#3a2a3f');
+    grad.addColorStop(0.55, '#4a3047');
+    grad.addColorStop(1, '#5c3a3a');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    // 은은한 체크무늬 식탁보 패턴
+    ctx.save();
+    ctx.globalAlpha = 0.05;
+    ctx.fillStyle = '#ffffff';
+    const checkSize = 40;
+    const offX = -((game.camera.x * 0.15) % (checkSize * 2));
+    for (let x = offX - checkSize * 2; x < CANVAS_W + checkSize * 2; x += checkSize * 2) {
+      for (let y = 0; y < CANVAS_H; y += checkSize * 2) {
+        ctx.fillRect(x, y, checkSize, checkSize);
+        ctx.fillRect(x + checkSize, y + checkSize, checkSize, checkSize);
+      }
+    }
+    ctx.restore();
+
+    // 모락모락 올라오는 김(스팀)
     const t = performance.now() / 1000;
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    for (let i = 0; i < 6; i++) {
-      const x = ((i * 260 - game.camera.x * 0.3 + t * 6) % (CANVAS_W + 300)) - 150;
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    for (let i = 0; i < 7; i++) {
+      const x = ((i * 230 - game.camera.x * 0.3 + t * 10) % (CANVAS_W + 300)) - 150;
+      const y = ((70 + (i % 3) * 55 - t * 14 * ((i % 2) + 1)) % 220 + 220) % 220;
       ctx.beginPath();
-      ctx.ellipse(x, 60 + (i % 3) * 50, 70, 22, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y, 46, 16, Math.sin(t + i) * 0.2, 0, Math.PI * 2);
       ctx.fill();
     }
   }

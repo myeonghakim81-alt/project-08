@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <title>Noodle Wars</title>
+<meta name="claude:search" content="Noodle Wars is a side-scrolling 2D action game where a cute noodle character runs and jumps left to right across destructible dirt terrain, blasting red noodle enemies with a bazooka or grenade to reach a finish-line flag. Stages are procedurally generated with scaling difficulty, similar in spirit to Worms or Cannon Fodder. Pick one of five noodle types (thin, medium, thick, flat, curly) with different speed/HP/jump stats before each run." />
 <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
 <link rel="stylesheet" href="style.css" />
 </head>
@@ -30,6 +31,8 @@
         <button id="deploy-btn" class="big-btn">TAP TO COOK!</button>
       </div>
     </div>
+
+    <div id="tutorial-hint" class="hidden">🖱️ Aim with your mouse · Click or hold SPACE to fire<br>←→ move · ↑ jump · Q switch weapon</div>
 
     <div id="hud" class="hidden">
       <div class="hud-top">

@@ -56,16 +56,40 @@ class Terrain {
     for (let x = 0; x < this.w; x++) ctx.lineTo(x, this.heightline[x]);
     ctx.lineTo(this.w, this.h);
     ctx.closePath();
+
+    ctx.save();
+    ctx.clip();
+    // 면발+소스 덩어리 느낌의 그라디언트 (풀/흙 대신 음식 테마)
     const grad = ctx.createLinearGradient(0, this.h * 0.3, 0, this.h);
-    grad.addColorStop(0, '#6b8f4e');
-    grad.addColorStop(0.12, '#5a7a42');
-    grad.addColorStop(0.12, '#8a6239');
-    grad.addColorStop(1, '#5c3f24');
+    grad.addColorStop(0, '#f3d587');
+    grad.addColorStop(0.05, '#e3af55');
+    grad.addColorStop(0.05, '#d2672c');
+    grad.addColorStop(0.42, '#a8431d');
+    grad.addColorStop(1, '#4e1d0d');
     ctx.fillStyle = grad;
-    ctx.fill();
-    // 표면 라인 강조
-    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
-    ctx.lineWidth = 2;
+    ctx.fillRect(0, 0, this.w, this.h);
+
+    // 후추/허브 알갱이 텍스처(시드 고정이라 다시 그려도 같은 모양)
+    if (!this._speckles) {
+      const sr = mulberry32((this.seed ^ 0x51ed) >>> 0);
+      const count = Math.floor(this.w / 16);
+      this._speckles = [];
+      for (let i = 0; i < count; i++) {
+        this._speckles.push({ x: sr() * this.w, depth: 6 + sr() * 42, r: 1 + sr() * 2, dark: sr() > 0.4 });
+      }
+    }
+    this._speckles.forEach((s) => {
+      const baseY = this.heightline[Math.min(this.w - 1, Math.max(0, s.x | 0))];
+      ctx.fillStyle = s.dark ? 'rgba(40,18,8,0.5)' : 'rgba(255,224,160,0.4)';
+      ctx.beginPath();
+      ctx.arc(s.x, baseY + s.depth, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // 표면 라인(윤기나는 하이라이트)
+    ctx.strokeStyle = 'rgba(255,245,210,0.6)';
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
     for (let x = 0; x < this.w; x++) {
       if (x === 0) ctx.moveTo(x, this.heightline[x]);
