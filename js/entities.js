@@ -68,24 +68,30 @@ class Worm {
     } else {
       this.vx = 0;
     }
-    if (terrain.isSolid(this.x, ny + WORM_RADIUS)) {
-      // 실제 지표면 높이로 정확히 스냅. groundHeightAt()은 폭발로 생긴 크레이터/오버행 위에서
-      // 엉뚱한(훨씬 위쪽) 지점을 찾아내 캐릭터가 지형 속에 파묻혀 보이는 버그가 있었으므로,
-      // 현재 위치 근처만 훑는 localSurfaceNear()로 대체.
-      const range = Math.max(40, Math.ceil(ny - this.y) + 20);
+    // 폭발로 지형이 들쭉날쭉해지면 폭 1~2px짜리 뾰족한 파편이 "단단한 바닥"으로 오판되어,
+    // 실제로는 허공인데 그 자리에서 멈춰(붕 뜬 것처럼 보이며) 더 이상 가라앉지 않는 버그가 있었다.
+    // solidFootprint()로 좌우 폭이 있는 진짜 발판인지 먼저 확인하고, localSurfaceNear()가 근처에서
+    // 확실한 표면을 못 찾으면(null) "착지"로 단정 짓지 말고 계속 낙하시킨다.
+    if (terrain.solidFootprint(this.x, ny + WORM_RADIUS)) {
+      const range = Math.max(60, Math.ceil(ny - this.y) + 40);
       const surf = terrain.localSurfaceNear(this.x, this.y, range);
-      this.y = (surf != null ? surf : ny) - 0.1;
-      this.vy = 0;
-      this.onGround = true;
-      this.vx *= Math.max(0, 1 - 10 * dt);
-      if (Math.abs(this.vx) < 2) this.vx = 0;
+      if (surf != null) {
+        this.y = surf - 0.1;
+        this.vy = 0;
+        this.onGround = true;
+        this.vx *= Math.max(0, 1 - 10 * dt);
+        if (Math.abs(this.vx) < 2) this.vx = 0;
+      } else {
+        this.y = Math.min(terrain.h + 100, ny);
+        this.onGround = false;
+      }
     } else {
       this.y = Math.min(terrain.h + 100, ny);
       this.onGround = false;
-      if (this.y > terrain.h + 60) {
-        this.hp = 0;
-        this.alive = false;
-      }
+    }
+    if (this.y > terrain.h + 60) {
+      this.hp = 0;
+      this.alive = false;
     }
   }
 

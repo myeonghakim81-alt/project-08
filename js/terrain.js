@@ -114,6 +114,14 @@ class Terrain {
     return this.solid[yi * this.w + xi] === 1;
   }
 
+  // 폭발로 지형을 들쭉날쭉하게 깎다 보면 폭 1~2px짜리 뾰족한 파편이 남을 수 있는데,
+  // 이런 걸 "디딜 수 있는 바닥"으로 오판하면 실제로는 허공인데 멈춰 서는(붕 뜬 것처럼
+  // 보이는) 버그가 생긴다. 발밑 판정은 좌우로 약간 폭을 두고 전부 단단해야만 인정한다.
+  solidFootprint(x, y) {
+    const xi = x | 0;
+    return this.isSolid(xi - 3, y) && this.isSolid(xi, y) && this.isSolid(xi + 3, y);
+  }
+
   // x 위치에서 가장 위쪽(처음 만나는) 지면 y좌표. 없으면 바닥(h) 반환
   // 주의: 폭발로 생긴 크레이터/오버행이 있으면 이 값이 실제 발밑 바닥이 아닐 수 있다(아래 localSurfaceNear 참고).
   // 스폰/깃발처럼 아직 지형이 멀쩡한 시점에만 쓸 것.
@@ -130,7 +138,7 @@ class Terrain {
   // 이미 묻혀 있으면 위로, 공중이면 아래로 훑어서 첫 경계를 반환. 범위 안에 없으면 null(낭떠러지로 간주).
   localSurfaceNear(x, nearY, maxRange) {
     const xi = Math.max(0, Math.min(this.w - 1, x | 0));
-    const footSolid = (y) => this.isSolid(xi, y + WORM_RADIUS);
+    const footSolid = (y) => this.solidFootprint(xi, y + WORM_RADIUS);
     const start = Math.max(0, Math.min(this.h - 1, nearY | 0));
     if (!footSolid(start)) {
       for (let y = start; y <= start + maxRange; y++) {
