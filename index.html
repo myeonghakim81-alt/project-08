@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Noodle Wars</title>
+<script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>NOODLE WARS</h1>
+    <span class="ver">PROTOTYPE v0.1</span>
+  </header>
+
+  <div id="stage-container">
+    <canvas id="game-canvas" width="960" height="540"></canvas>
+
+    <div id="title-screen" class="screen">
+      <div class="title-card">
+        <h2>NOODLE WARS</h2>
+        <p>Turn-based noodle battles on destructible terrain!</p>
+        <button id="deploy-btn" class="big-btn">TAP TO COOK!</button>
+      </div>
+    </div>
+
+    <div id="hud" class="hidden">
+      <div class="hud-top">
+        <div class="team-hp">
+          <span class="dot player"></span>
+          <div class="hp-track"><div id="player-hp-fill" class="hp-fill player"></div></div>
+        </div>
+        <div class="turn-banner" id="turn-banner">YOUR TURN</div>
+        <div class="team-hp">
+          <div class="hp-track"><div id="enemy-hp-fill" class="hp-fill enemy"></div></div>
+          <span class="dot enemy"></span>
+        </div>
+      </div>
+      <div class="hud-mid">
+        <div class="wind-box">
+          WIND <span id="wind-arrow">→</span> <span id="wind-value">0</span>
+        </div>
+        <div class="timer-box" id="timer-box">20</div>
+      </div>
+    </div>
+
+    <div id="gameover-screen" class="screen hidden">
+      <div class="title-card">
+        <h2 id="gameover-title">VICTORY!</h2>
+        <p id="gameover-sub">All enemy noodles defeated.</p>
+        <button id="restart-btn" class="big-btn">COOK AGAIN</button>
+      </div>
+    </div>
+
+    <div id="controls" class="hidden">
+      <div class="ctrl-left">
+        <button id="btn-left" class="pad-btn">◀</button>
+        <button id="btn-jump" class="pad-btn">▲</button>
+        <button id="btn-right" class="pad-btn">▶</button>
+      </div>
+      <div class="ctrl-aim">
+        <button id="btn-aim-up" class="pad-btn small">AIM ▲</button>
+        <button id="btn-aim-down" class="pad-btn small">AIM ▼</button>
+        <button id="weapon-btn" class="pad-btn small">💣 Bazooka</button>
+      </div>
+      <div class="ctrl-fire">
+        <div class="power-track"><div id="power-fill" class="power-fill"></div></div>
+        <button id="btn-fire" class="pad-btn fire">HOLD TO FIRE</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><kbd>←</kbd><kbd>→</kbd> MOVE</span>
+    <span><kbd>↑</kbd> JUMP</span>
+    <span><kbd>W</kbd><kbd>S</kbd> AIM</span>
+    <span><kbd>SPACE</kbd> HOLD TO FIRE</span>
+    <span><kbd>Q</kbd> SWITCH WEAPON</span>
+  </div>
+  <p class="sub">5 noodles per team. Last noodle squad standing wins. Terrain breaks apart — use it!</p>
+
+  <script src="js/poki.js"></script>
+  <script src="js/constants.js"></script>
+  <script src="js/terrain.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

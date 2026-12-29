@@ -1,0 +1,139 @@
+// 파괴 가능한 2D 지형: 오프스크린 캔버스에 그린 뒤, 알파값 배열을 따로 캐싱해서
+// 픽셀 단위 충돌 판정에 사용한다. 폭발이 일어날 때만 다시 계산한다(매 프레임 X).
+class Terrain {
+  constructor(w, h, seed) {
+    this.w = w;
+    this.h = h;
+    this.seed = seed;
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = w;
+    this.canvas.height = h;
+    this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
+    this._rand = mulberry32(seed);
+    this.heightline = this._generateHeightline();
+    this._draw();
+    this._refreshSolidMap();
+  }
+
+  _generateHeightline() {
+    // 중점 변위(midpoint displacement)로 자연스러운 언덕 모양 생성
+    const n = 9; // 2^n + 1 지점
+    const size = Math.pow(2, n);
+    const pts = new Float32Array(size + 1);
+    const baseline = this.h * 0.55;
+    pts[0] = baseline + (this._rand() - 0.5) * this.h * 0.2;
+    pts[size] = baseline + (this._rand() - 0.5) * this.h * 0.2;
+    let step = size;
+    let roughness = this.h * 0.35;
+    while (step > 1) {
+      const half = step / 2;
+      for (let i = half; i < size; i += step) {
+        const avg = (pts[i - half] + pts[i + half]) / 2;
+        pts[i] = avg + (this._rand() - 0.5) * roughness;
+      }
+      step = half;
+      roughness *= 0.52;
+    }
+    // size+1개의 점을 캔버스 폭에 맞춰 리샘플
+    const line = new Float32Array(this.w);
+    for (let x = 0; x < this.w; x++) {
+      const t = (x / (this.w - 1)) * size;
+      const i0 = Math.floor(t);
+      const i1 = Math.min(size, i0 + 1);
+      const f = t - i0;
+      let y = pts[i0] * (1 - f) + pts[i1] * f;
+      y = Math.max(this.h * 0.25, Math.min(this.h * 0.85, y));
+      line[x] = y;
+    }
+    return line;
+  }
+
+  _draw() {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.w, this.h);
+    ctx.beginPath();
+    ctx.moveTo(0, this.h);
+    for (let x = 0; x < this.w; x++) ctx.lineTo(x, this.heightline[x]);
+    ctx.lineTo(this.w, this.h);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, this.h * 0.3, 0, this.h);
+    grad.addColorStop(0, '#6b8f4e');
+    grad.addColorStop(0.12, '#5a7a42');
+    grad.addColorStop(0.12, '#8a6239');
+    grad.addColorStop(1, '#5c3f24');
+    ctx.fillStyle = grad;
+    ctx.fill();
+    // 표면 라인 강조
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let x = 0; x < this.w; x++) {
+      if (x === 0) ctx.moveTo(x, this.heightline[x]);
+      else ctx.lineTo(x, this.heightline[x]);
+    }
+    ctx.stroke();
+  }
+
+  _refreshSolidMap() {
+    const img = this.ctx.getImageData(0, 0, this.w, this.h).data;
+    const solid = new Uint8Array(this.w * this.h);
+    for (let i = 0, p = 3; i < solid.length; i++, p += 4) {
+      solid[i] = img[p] > 32 ? 1 : 0; // 알파값으로 판정
+    }
+    this.solid = solid;
+  }
+
+  isSolid(x, y) {
+    const xi = x | 0;
+    const yi = y | 0;
+    if (xi < 0 || xi >= this.w || yi < 0 || yi >= this.h) return false;
+    return this.solid[yi * this.w + xi] === 1;
+  }
+
+  // x 위치에서 가장 위쪽(처음 만나는) 지면 y좌표. 없으면 바닥(h) 반환
+  groundHeightAt(x) {
+    const xi = Math.max(0, Math.min(this.w - 1, x | 0));
+    for (let y = 0; y < this.h; y++) {
+      if (this.solid[y * this.w + xi] === 1) return y;
+    }
+    return this.h;
+  }
+
+  explodeAt(cx, cy, radius) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // 가장자리를 살짝 그을린 느낌으로
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    const grad = ctx.createRadialGradient(cx, cy, radius * 0.6, cx, cy, radius * 1.15);
+    grad.addColorStop(0, 'rgba(20,10,5,0)');
+    grad.addColorStop(1, 'rgba(20,10,5,0.35)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    this._refreshSolidMap();
+  }
+
+  draw(ctx) {
+    ctx.drawImage(this.canvas, 0, 0);
+  }
+}
+
+// 결정론적 시드 랜덤 (mulberry32)
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
