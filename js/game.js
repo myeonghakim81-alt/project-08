@@ -5,251 +5,231 @@
   const ctx = canvas.getContext('2d');
 
   const titleScreen = document.getElementById('title-screen');
-  const deployBtn = document.getElementById('deploy-btn');
   const hud = document.getElementById('hud');
-  const controlsEl = document.getElementById('controls');
+  const controls = document.getElementById('controls');
+  const stageClearScreen = document.getElementById('stageclear-screen');
   const gameoverScreen = document.getElementById('gameover-screen');
   const gameoverTitle = document.getElementById('gameover-title');
   const gameoverSub = document.getElementById('gameover-sub');
-  const restartBtn = document.getElementById('restart-btn');
+  const stageBadge = document.getElementById('stage-badge');
+  const progressFill = document.getElementById('progress-fill');
   const playerHpFill = document.getElementById('player-hp-fill');
-  const enemyHpFill = document.getElementById('enemy-hp-fill');
-  const turnBanner = document.getElementById('turn-banner');
   const windArrow = document.getElementById('wind-arrow');
   const windValue = document.getElementById('wind-value');
-  const timerBox = document.getElementById('timer-box');
-  const weaponBtn = document.getElementById('weapon-btn');
   const powerFill = document.getElementById('power-fill');
+  const weaponBtn = document.getElementById('weapon-btn');
+  const deployBtn = document.getElementById('deploy-btn');
+  const nextStageBtn = document.getElementById('next-stage-btn');
+  const restartBtn = document.getElementById('restart-btn');
+  const noodlePicker = document.getElementById('noodle-picker');
+  const diffPicker = document.getElementById('diff-picker');
 
-  const AIM_SPEED = 1.7; // rad/s
-  const ELEV_MIN = Math.PI * 0.07;
-  const ELEV_MAX = Math.PI * 0.95;
-  const CHARGE_RATE = 1 / 1.1; // 0->1 in ~1.1s
-  const MIN_FIRE_CHARGE = 0.22;
-  const WEAPON_KEYS = ['bazooka', 'grenade'];
+  const CHARGE_RATE = 1 / 1.1;
+  const MIN_FIRE_CHARGE = 0.28;
+  const WEAPON_CYCLE = ['bazooka', 'grenade'];
+  const MAX_ENEMIES = 18;
 
-  let game = null;
-  let animTime = 0;
+  const game = {
+    state: 'TITLE', // TITLE | PLAYING | STAGE_CLEAR | GAME_OVER
+    stage: 1,
+    noodleKey: 'medium',
+    difficulty: 'normal',
+    terrain: null,
+    levelWidth: 0,
+    player: null,
+    enemies: [],
+    flag: null,
+    projectiles: [],
+    explosions: [],
+    camera: { x: 0 },
+    wind: 0,
+    weaponKey: 'bazooka',
+    charging: false,
+    charge: 0,
+  };
 
-  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-
-  function makeTeam(team, seed) {
-    const rand = mulberry32(seed);
-    const list = [];
-    for (let i = 0; i < WORMS_PER_TEAM; i++) {
-      const noodleKey = NOODLE_ORDER[i % NOODLE_ORDER.length];
-      list.push({ noodleKey, offset: rand() });
-    }
-    return list;
-  }
-
-  function spawnTeam(terrain, team, seed) {
-    const defs = makeTeam(team, seed);
-    const list = [];
-    const zoneStart = team === 'player' ? 40 : terrain.w - 40 - 260;
-    const zoneW = 260;
-    defs.forEach((def, i) => {
-      const x = zoneStart + (i + 0.5) * (zoneW / defs.length) + (def.offset - 0.5) * 14;
-      const clampedX = clamp(x, WORM_RADIUS + 2, terrain.w - WORM_RADIUS - 2);
-      const y = terrain.groundHeightAt(clampedX) - 0.5;
-      const label = NOODLE_TYPES[def.noodleKey].label;
-      list.push(new Worm(clampedX, y, team, label, def.noodleKey));
+  // ---------- 타이틀 화면: 누들/난이도 선택 ----------
+  function buildPickers() {
+    NOODLE_ORDER.forEach((key) => {
+      const n = NOODLE_TYPES[key];
+      const btn = document.createElement('button');
+      btn.className = 'pick-btn noodle-pick';
+      btn.dataset.key = key;
+      btn.innerHTML = `<span class="pick-name">${n.label}</span><span class="pick-sub">${n.labelKo}</span>`;
+      btn.addEventListener('click', () => {
+        game.noodleKey = key;
+        [...noodlePicker.children].forEach((c) => c.classList.remove('selected'));
+        btn.classList.add('selected');
+      });
+      noodlePicker.appendChild(btn);
     });
-    return list;
-  }
+    noodlePicker.children[1].classList.add('selected'); // medium 기본값
 
-  function newGame() {
-    const seed = (Date.now() % 1e9) | 0;
-    const terrain = new Terrain(CANVAS_W, CANVAS_H, seed);
-    const teams = {
-      player: spawnTeam(terrain, 'player', seed + 1),
-      enemy: spawnTeam(terrain, 'enemy', seed + 2),
-    };
-    return {
-      state: 'PLAYING',
-      terrain,
-      teams,
-      nextIndex: { player: 0, enemy: 0 },
-      turnTeam: 'player',
-      activeWorm: null,
-      phase: 'aim',
-      turnTimeLeft: TURN_TIME,
-      wind: 0,
-      weaponKey: 'bazooka',
-      charging: false,
-      charge: 0,
-      projectiles: [],
-      explosions: [],
-      settleTimer: 0,
-      aiThinkTimer: 0,
-      pendingWin: null,
-    };
+    Object.keys(DIFFICULTIES).forEach((key) => {
+      const d = DIFFICULTIES[key];
+      const btn = document.createElement('button');
+      btn.className = 'pick-btn diff-pick';
+      btn.dataset.key = key;
+      btn.textContent = d.label;
+      btn.addEventListener('click', () => {
+        game.difficulty = key;
+        [...diffPicker.children].forEach((c) => c.classList.remove('selected'));
+        btn.classList.add('selected');
+      });
+      diffPicker.appendChild(btn);
+    });
+    diffPicker.children[1].classList.add('selected'); // normal 기본값
   }
+  buildPickers();
 
-  function teamHpRatio(team) {
-    const list = game.teams[team];
-    const total = list.reduce((s, w) => s + w.maxHp, 0);
-    const cur = list.reduce((s, w) => s + w.hp, 0);
-    return total > 0 ? cur / total : 0;
-  }
+  // ---------- 스테이지 생성(시드 기반 절차적 생성 → 사실상 무한 맵) ----------
+  function buildStage(stageNum) {
+    const seed = (stageNum * 7919 + 13) >>> 0;
+    const levelWidth = Math.max(LEVEL_BASE_WIDTH, Math.min(LEVEL_MAX_WIDTH, LEVEL_BASE_WIDTH + stageNum * LEVEL_WIDTH_PER_STAGE));
+    const terrain = new Terrain(levelWidth, CANVAS_H, seed);
+    const placeRand = mulberry32((seed ^ 0x9e3779b9) >>> 0);
 
-  function updateHpBarsUI() {
-    playerHpFill.style.width = Math.round(teamHpRatio('player') * 100) + '%';
-    enemyHpFill.style.width = Math.round(teamHpRatio('enemy') * 100) + '%';
-  }
+    const spawnX = 90;
+    const spawnGroundY = terrain.groundHeightAt(spawnX);
+    terrain.flattenRange(spawnX - 50, spawnX + 50, spawnGroundY, 40);
 
-  function updateTurnBannerUI() {
-    turnBanner.textContent = game.turnTeam === 'player' ? 'YOUR TURN' : "ENEMY'S TURN";
-    turnBanner.style.color = game.turnTeam === 'player' ? '#3ddc84' : '#ff8080';
-  }
+    const flagX = levelWidth - 90;
+    const flagGroundY = terrain.groundHeightAt(flagX);
+    terrain.flattenRange(flagX - 60, flagX + 60, flagGroundY, 50);
 
-  function updateWindUI() {
-    windArrow.textContent = game.wind >= 0 ? '→' : '←';
-    windValue.textContent = Math.round(Math.abs(game.wind) / WIND_MAX * 100);
-  }
+    const player = new Worm(spawnX, terrain.groundHeightAt(spawnX) - 0.1, 'player', NOODLE_TYPES[game.noodleKey].label, game.noodleKey);
 
-  function updateTimerUI() {
-    timerBox.textContent = Math.max(0, Math.ceil(game.turnTimeLeft));
-  }
-
-  function updateWeaponBtnUI() {
-    const w = WEAPONS[game.weaponKey];
-    weaponBtn.textContent = (game.weaponKey === 'grenade' ? '💥 ' : '💣 ') + w.label;
-  }
-
-  function updatePowerBarUI() {
-    powerFill.style.width = Math.round(game.charge * 100) + '%';
-  }
-
-  function startTurn(team) {
-    const list = game.teams[team];
-    let idx = game.nextIndex[team];
-    let found = -1;
-    for (let i = 0; i < list.length; i++) {
-      const cand = (idx + i) % list.length;
-      if (list[cand].alive) { found = cand; break; }
+    const diff = DIFFICULTIES[game.difficulty];
+    const enemyCount = Math.max(1, Math.min(MAX_ENEMIES, Math.round(diff.enemyBase + stageNum * diff.enemyPerStage)));
+    const enemies = [];
+    const usableStart = 320;
+    const usableEnd = flagX - 200;
+    const span = Math.max(100, usableEnd - usableStart);
+    for (let i = 0; i < enemyCount; i++) {
+      const t = (i + 0.5) / enemyCount;
+      const jitter = (placeRand() - 0.5) * (span / enemyCount) * 0.7;
+      const ex = Math.max(usableStart, Math.min(usableEnd, usableStart + t * span + jitter));
+      const groundY = terrain.groundHeightAt(ex);
+      terrain.flattenRange(ex - 26, ex + 26, groundY, 26);
+      const noodleKey = NOODLE_ORDER[Math.floor(placeRand() * NOODLE_ORDER.length)];
+      const enemy = new Worm(ex, terrain.groundHeightAt(ex) - 0.1, 'enemy', NOODLE_TYPES[noodleKey].label, noodleKey);
+      enemy.maxHp = Math.round(enemy.maxHp * (1 + stageNum * 0.01));
+      enemy.hp = enemy.maxHp;
+      enemies.push(enemy);
     }
-    if (found === -1) return; // 전멸(이 경우는 이미 승패 체크에서 걸러짐)
-    game.nextIndex[team] = (found + 1) % list.length;
-    game.turnTeam = team;
-    game.activeWorm = list[found];
-    game.turnTimeLeft = TURN_TIME;
-    game.wind = (Math.random() * 2 - 1) * WIND_MAX;
+
+    game.terrain = terrain;
+    game.levelWidth = levelWidth;
+    game.player = player;
+    game.enemies = enemies;
+    game.flag = new Flag(flagX, terrain.groundHeightAt(flagX));
+    game.projectiles = [];
+    game.explosions = [];
+    game.camera.x = 0;
+    game.wind = (Math.random() - 0.5) * 2 * WIND_MAX;
     game.weaponKey = 'bazooka';
-    game.phase = 'aim';
     game.charging = false;
     game.charge = 0;
-    game.aiThinkTimer = 0.6 + Math.random() * 0.7;
-    updateTurnBannerUI();
-    updateWindUI();
-    updateWeaponBtnUI();
-    updatePowerBarUI();
+    updateWeaponUI();
   }
 
-  function fireProjectile() {
-    const w = game.activeWorm;
-    const weapon = WEAPONS[game.weaponKey];
-    const chargeUsed = Math.max(MIN_FIRE_CHARGE, game.charge);
-    const speed = weapon.speed * chargeUsed;
-    const m = w.muzzle;
-    const vx = Math.cos(w.aimAngle) * speed;
-    const vy = Math.sin(w.aimAngle) * speed;
-    game.projectiles.push(new Projectile(m.x, m.y, vx, vy, game.weaponKey, w));
-    game.phase = 'flight';
-    game.charging = false;
-    game.charge = 0;
-    updatePowerBarUI();
+  function startStage(stageNum) {
+    game.stage = stageNum;
+    buildStage(stageNum);
+    game.state = 'PLAYING';
+    stageBadge.textContent = 'STAGE ' + stageNum;
+    hud.classList.remove('hidden');
+    controls.classList.remove('hidden');
+    titleScreen.classList.add('hidden');
+    stageClearScreen.classList.add('hidden');
+    gameoverScreen.classList.add('hidden');
+    Poki.gameplayStart();
+  }
+
+  // ---------- UI 업데이트 ----------
+  function updateHudUI() {
+    const p = game.player;
+    playerHpFill.style.width = Math.max(0, (p.hp / p.maxHp) * 100) + '%';
+    const prog = Math.max(0, Math.min(1, p.x / game.levelWidth));
+    progressFill.style.width = prog * 100 + '%';
+    windArrow.textContent = game.wind >= 0 ? '→' : '←';
+    windValue.textContent = Math.round(Math.abs(game.wind));
+  }
+
+  function updateWeaponUI() {
+    const w = WEAPONS[game.weaponKey];
+    weaponBtn.textContent = (w.key === 'grenade' ? '💥 ' : '💣 ') + w.label;
+  }
+
+  function updatePowerUI() {
+    powerFill.style.width = (game.charging ? game.charge : 0) * 100 + '%';
+  }
+
+  // ---------- 발사/폭발 ----------
+  function fireProjectile(shooter, power, weaponKey) {
+    const weapon = WEAPONS[weaponKey];
+    const speed = weapon.speed * Math.max(MIN_FIRE_CHARGE, power);
+    const m = shooter.muzzle;
+    const vx = Math.cos(shooter.aimAngle) * speed;
+    const vy = Math.sin(shooter.aimAngle) * speed;
+    game.projectiles.push(new Projectile(m.x, m.y, vx, vy, weaponKey, shooter));
   }
 
   function resolveExplosion(pos, weaponKey) {
     const weapon = WEAPONS[weaponKey];
     game.terrain.explodeAt(pos.x, pos.y, weapon.explosionRadius);
     game.explosions.push(new Explosion(pos.x, pos.y, weapon.explosionRadius));
-    ['player', 'enemy'].forEach((team) => {
-      game.teams[team].forEach((worm) => {
-        if (!worm.alive) return;
-        const dx = worm.x - pos.x;
-        const dy = worm.y - pos.y;
-        const dist = Math.hypot(dx, dy) || 1;
-        const falloff = Math.max(0, 1 - dist / (weapon.explosionRadius * 1.3));
-        if (falloff > 0) {
-          worm.takeDamage(weapon.damage * falloff);
-          const kb = 230 * falloff;
-          worm.vx += (dx / dist) * kb;
-          worm.vy += (dy / dist) * kb - 70 * falloff;
-          worm.onGround = false;
-        }
-      });
+    const diff = DIFFICULTIES[game.difficulty];
+    const allWorms = [game.player, ...game.enemies];
+    const blastR = weapon.explosionRadius * 1.3;
+    allWorms.forEach((w) => {
+      if (!w.alive) return;
+      const dx = w.x - pos.x;
+      const dy = w.y - pos.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > blastR) return;
+      const falloff = 1 - d / blastR;
+      let dmg = weapon.damage * falloff;
+      if (w.team === 'player') dmg *= diff.enemyDamageMul;
+      w.takeDamage(dmg);
+      const kick = 220 + 260 * falloff;
+      const nx = d < 1 ? (Math.random() - 0.5) : dx / d;
+      const ny = d < 1 ? -1 : dy / d;
+      w.vx += nx * kick;
+      w.vy += ny * kick - 80 * falloff;
+      w.onGround = false;
     });
   }
 
-  function allSettled() {
-    for (const team of ['player', 'enemy']) {
-      for (const w of game.teams[team]) {
-        if (w.alive && !w.onGround) return false;
-      }
-    }
-    return true;
-  }
-
-  function checkWinAndAdvance() {
-    const playerAlive = game.teams.player.some((w) => w.alive);
-    const enemyAlive = game.teams.enemy.some((w) => w.alive);
-    if (!playerAlive || !enemyAlive) {
-      gameOver(playerAlive ? 'player' : 'enemy');
-      return;
-    }
-    startTurn(game.turnTeam === 'player' ? 'enemy' : 'player');
-  }
-
-  function gameOver(winner) {
-    game.state = 'GAMEOVER';
-    Poki.gameplayStop();
-    gameoverTitle.textContent = winner === 'player' ? 'VICTORY!' : 'DEFEAT...';
-    gameoverTitle.style.color = winner === 'player' ? '#3ddc84' : '#ff5d5d';
-    gameoverSub.textContent = winner === 'player'
-      ? 'All enemy noodles defeated.'
-      : 'Your noodle squad was wiped out.';
-    hud.classList.add('hidden');
-    controlsEl.classList.add('hidden');
-    gameoverScreen.classList.remove('hidden');
-  }
-
-  // ---- 입력 ----
+  // ---------- 입력 ----------
   const held = { left: false, right: false, aimUp: false, aimDown: false };
 
-  function canPlayerAct() {
-    return game && game.state === 'PLAYING' && game.turnTeam === 'player' &&
-      (game.phase === 'aim' || game.phase === 'charging');
-  }
-
-  function doJump() {
-    if (canPlayerAct()) game.activeWorm.jump();
-  }
+  function doJump() { if (game.state === 'PLAYING') game.player.jump(); }
   function doWeaponSwitch() {
-    if (!canPlayerAct()) return;
-    const i = WEAPON_KEYS.indexOf(game.weaponKey);
-    game.weaponKey = WEAPON_KEYS[(i + 1) % WEAPON_KEYS.length];
-    updateWeaponBtnUI();
+    if (game.state !== 'PLAYING') return;
+    const idx = WEAPON_CYCLE.indexOf(game.weaponKey);
+    game.weaponKey = WEAPON_CYCLE[(idx + 1) % WEAPON_CYCLE.length];
+    updateWeaponUI();
   }
   function startCharge() {
-    if (!canPlayerAct() || game.charging) return;
-    game.phase = 'charging';
+    if (game.state !== 'PLAYING' || game.charging) return;
     game.charging = true;
     game.charge = 0;
   }
   function releaseFire() {
-    if (game.turnTeam === 'player' && game.phase === 'charging') {
-      fireProjectile();
-    }
+    if (game.state !== 'PLAYING' || !game.charging) return;
+    fireProjectile(game.player, game.charge, game.weaponKey);
+    game.charging = false;
+    game.charge = 0;
   }
 
   window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
     if (e.code === 'ArrowLeft') held.left = true;
     if (e.code === 'ArrowRight') held.right = true;
+    if (e.code === 'ArrowUp') doJump();
     if (e.code === 'KeyW') held.aimUp = true;
     if (e.code === 'KeyS') held.aimDown = true;
-    if (e.code === 'ArrowUp') doJump();
     if (e.code === 'KeyQ') doWeaponSwitch();
     if (e.code === 'Space') { e.preventDefault(); startCharge(); }
   });
@@ -261,8 +241,7 @@
     if (e.code === 'Space') releaseFire();
   });
 
-  function bindHold(id, onDown, onUp) {
-    const el = document.getElementById(id);
+  function bindHold(el, onDown, onUp) {
     const down = (ev) => { ev.preventDefault(); onDown(); };
     const up = (ev) => { ev.preventDefault(); onUp && onUp(); };
     el.addEventListener('pointerdown', down);
@@ -270,140 +249,129 @@
     el.addEventListener('pointerleave', up);
     el.addEventListener('pointercancel', up);
   }
-  bindHold('btn-left', () => (held.left = true), () => (held.left = false));
-  bindHold('btn-right', () => (held.right = true), () => (held.right = false));
-  bindHold('btn-aim-up', () => (held.aimUp = true), () => (held.aimUp = false));
-  bindHold('btn-aim-down', () => (held.aimDown = true), () => (held.aimDown = false));
-  bindHold('btn-jump', doJump, null);
-  bindHold('btn-fire', startCharge, releaseFire);
-  weaponBtn.addEventListener('click', doWeaponSwitch);
+  bindHold(document.getElementById('btn-left'), () => (held.left = true), () => (held.left = false));
+  bindHold(document.getElementById('btn-right'), () => (held.right = true), () => (held.right = false));
+  bindHold(document.getElementById('btn-jump'), doJump);
+  bindHold(document.getElementById('btn-aim-up'), () => (held.aimUp = true), () => (held.aimUp = false));
+  bindHold(document.getElementById('btn-aim-down'), () => (held.aimDown = true), () => (held.aimDown = false));
+  bindHold(weaponBtn, doWeaponSwitch);
+  bindHold(document.getElementById('btn-fire'), startCharge, releaseFire);
 
+  const AIM_SPEED = 1.7;
   function inputTick(dt) {
-    if (!canPlayerAct()) return;
-    const w = game.activeWorm;
-    if (held.left) w.tryMove(-1, dt, game.terrain);
-    if (held.right) w.tryMove(1, dt, game.terrain);
-    if (held.aimUp) { w.elevation = clamp(w.elevation + AIM_SPEED * dt, ELEV_MIN, ELEV_MAX); w.updateAimAngle(); }
-    if (held.aimDown) { w.elevation = clamp(w.elevation - AIM_SPEED * dt, ELEV_MIN, ELEV_MAX); w.updateAimAngle(); }
-  }
-
-  // ---- 메인 루프 ----
-  function update(dt) {
-    animTime += dt;
-    // 물리: 모든 지렁이
-    ['player', 'enemy'].forEach((team) => game.teams[team].forEach((w) => w.update(dt, game.terrain)));
-
-    // 투사체
-    for (let i = game.projectiles.length - 1; i >= 0; i--) {
-      const p = game.projectiles[i];
-      const hit = p.update(dt, game.terrain, game.wind);
-      if (hit) {
-        resolveExplosion(hit, p.weapon.key);
-        game.projectiles.splice(i, 1);
-      } else if (!p.alive) {
-        game.projectiles.splice(i, 1);
-      }
-    }
-    // 폭발 이펙트
-    for (let i = game.explosions.length - 1; i >= 0; i--) {
-      game.explosions[i].update(dt);
-      if (!game.explosions[i].alive) game.explosions.splice(i, 1);
-    }
-
     if (game.state !== 'PLAYING') return;
-
-    if (game.phase === 'aim') {
-      if (game.turnTeam === 'player') {
-        inputTick(dt);
-        game.turnTimeLeft -= dt;
-        if (game.turnTimeLeft <= 0) { game.phase = 'settle'; game.settleTimer = 0.4; }
-      } else {
-        game.aiThinkTimer -= dt;
-        if (game.aiThinkTimer <= 0) {
-          const decision = AI.decide(game.activeWorm, game.teams.player, game.weaponKey);
-          if (decision) {
-            game.activeWorm.facing = decision.facing;
-            game.activeWorm.elevation = decision.elevation;
-            game.activeWorm.updateAimAngle();
-            game.weaponKey = decision.weaponKey;
-            game.charge = decision.power;
-            fireProjectile();
-          } else {
-            game.phase = 'settle'; game.settleTimer = 0.4;
-          }
-        }
-      }
-    } else if (game.phase === 'charging') {
-      game.charge = clamp(game.charge + dt * CHARGE_RATE, 0, 1);
-      updatePowerBarUI();
-      game.turnTimeLeft -= dt;
-      if (game.turnTimeLeft <= 0) fireProjectile();
-    } else if (game.phase === 'flight') {
-      if (game.projectiles.length === 0 && game.explosions.length === 0) {
-        game.phase = 'settle';
-        game.settleTimer = 0.5;
-      }
-    } else if (game.phase === 'settle') {
-      game.settleTimer -= dt;
-      if (game.settleTimer <= 0 && allSettled() && game.projectiles.length === 0) {
-        checkWinAndAdvance();
-      }
-    }
-
-    updateHpBarsUI();
-    if (game.turnTeam === 'player') updateTimerUI();
+    const p = game.player;
+    if (held.left && !held.right) p.tryMove(-1, dt, game.terrain);
+    else if (held.right && !held.left) p.tryMove(1, dt, game.terrain);
+    else p.stopWalking();
+    if (held.aimUp) { p.elevation = Math.min(Math.PI * 0.95, p.elevation + AIM_SPEED * dt); p.updateAimAngle(); }
+    if (held.aimDown) { p.elevation = Math.max(Math.PI * 0.07, p.elevation - AIM_SPEED * dt); p.updateAimAngle(); }
+    if (game.charging) game.charge = Math.min(1, game.charge + CHARGE_RATE * dt);
   }
 
+  // ---------- 메인 업데이트 ----------
+  function update(dt) {
+    if (game.state !== 'PLAYING') return;
+    inputTick(dt);
+
+    game.player.update(dt, game.terrain);
+    game.enemies.forEach((en) => en.update(dt, game.terrain));
+    game.flag.update(dt);
+
+    game.enemies.forEach((en) => {
+      AI.update(en, game.player, dt, (shooter, power, weaponKey) => fireProjectile(shooter, power, weaponKey));
+    });
+
+    for (let i = game.projectiles.length - 1; i >= 0; i--) {
+      const proj = game.projectiles[i];
+      const hit = proj.update(dt, game.terrain, game.wind);
+      if (hit) {
+        resolveExplosion(hit, proj.weapon.key);
+        game.projectiles.splice(i, 1);
+      } else if (!proj.alive) {
+        game.projectiles.splice(i, 1);
+      }
+    }
+    game.explosions.forEach((ex) => ex.update(dt));
+    game.explosions = game.explosions.filter((ex) => ex.alive);
+
+    game.camera.x = Math.max(0, Math.min(game.levelWidth - CANVAS_W, game.player.x - CANVAS_W * 0.42));
+
+    updateHudUI();
+    updatePowerUI();
+
+    if (!game.player.alive) {
+      gameOver();
+      return;
+    }
+    if (game.player.x >= game.flag.x - 22) {
+      stageClear();
+    }
+  }
+
+  function stageClear() {
+    game.state = 'STAGE_CLEAR';
+    Poki.gameplayStop();
+    document.getElementById('stageclear-sub').textContent =
+      game.stage >= MAX_STAGE ? `All ${MAX_STAGE} stages complete! Keep going for endless noodle wars.` : 'Flag reached! On to the next kitchen.';
+    stageClearScreen.classList.remove('hidden');
+  }
+
+  function gameOver() {
+    game.state = 'GAME_OVER';
+    Poki.gameplayStop();
+    gameoverTitle.textContent = 'NOODLE DOWN!';
+    gameoverSub.textContent = `You made it to stage ${game.stage}. Try again!`;
+    gameoverScreen.classList.remove('hidden');
+  }
+
+  // ---------- 렌더링 ----------
   function drawBackground() {
     const grad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-    grad.addColorStop(0, '#1b2440');
-    grad.addColorStop(1, '#0a0e18');
+    grad.addColorStop(0, '#0d1a33');
+    grad.addColorStop(1, '#1c2d4a');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-    // 먼 구름 몇 개
-    ctx.fillStyle = 'rgba(255,255,255,0.05)';
-    for (let i = 0; i < 5; i++) {
-      const cx = ((i * 220) + (animTime * 6)) % (CANVAS_W + 160) - 80;
+    const t = performance.now() / 1000;
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    for (let i = 0; i < 6; i++) {
+      const x = ((i * 260 - game.camera.x * 0.3 + t * 6) % (CANVAS_W + 300)) - 150;
       ctx.beginPath();
-      ctx.ellipse(cx, 60 + (i % 3) * 30, 50, 16, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, 60 + (i % 3) * 50, 70, 22, 0, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
   function draw() {
     drawBackground();
-    game.terrain.draw(ctx);
-    ['player', 'enemy'].forEach((team) => {
-      game.teams[team].forEach((w) => w.draw(ctx, w === game.activeWorm && game.state === 'PLAYING', animTime));
-    });
+    if (!game.terrain) return;
+
+    ctx.save();
+    ctx.translate(-game.camera.x, 0);
+    game.terrain.draw(ctx, game.camera.x, CANVAS_W);
+    game.flag.draw(ctx);
+    game.enemies.forEach((en) => en.draw(ctx, false));
+    game.player.draw(ctx, true);
     game.projectiles.forEach((p) => p.draw(ctx));
-    game.explosions.forEach((e) => e.draw(ctx));
+    game.explosions.forEach((ex) => ex.draw(ctx));
+    ctx.restore();
   }
 
-  let lastT = performance.now();
   function loop(t) {
-    const dt = Math.min(0.05, (t - lastT) / 1000);
-    lastT = t;
-    if (game) {
-      update(dt);
-      draw();
-    }
+    if (!loop.last) loop.last = t;
+    const dt = Math.min(0.05, (t - loop.last) / 1000);
+    loop.last = t;
+    update(dt);
+    draw();
     requestAnimationFrame(loop);
   }
 
-  function startMatch() {
-    game = newGame();
-    titleScreen.classList.add('hidden');
-    gameoverScreen.classList.add('hidden');
-    hud.classList.remove('hidden');
-    controlsEl.classList.remove('hidden');
-    startTurn('player');
-    Poki.gameplayStart();
-  }
-
-  deployBtn.addEventListener('click', startMatch);
+  deployBtn.addEventListener('click', () => startStage(1));
+  nextStageBtn.addEventListener('click', () => {
+    Poki.commercialBreak(() => startStage(game.stage + 1));
+  });
   restartBtn.addEventListener('click', () => {
-    Poki.commercialBreak(() => startMatch());
+    Poki.commercialBreak(() => startStage(game.stage));
   });
 
   requestAnimationFrame(loop);

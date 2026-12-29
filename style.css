@@ -81,6 +81,43 @@ html, body {
 }
 .big-btn:active { background: rgba(61, 220, 132, 0.3); }
 
+.picker-label {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #7a8296;
+  margin: 14px 0 6px;
+}
+.noodle-picker, .diff-picker {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 420px;
+  margin: 0 auto;
+}
+.pick-btn {
+  background: rgba(20, 26, 44, 0.85);
+  border: 1px solid #3a4568;
+  color: #c7cde0;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.pick-btn .pick-name { font-weight: 700; color: #e8ecf4; }
+.pick-btn .pick-sub { font-size: 10px; color: #8a92ac; }
+.pick-btn.selected {
+  border-color: #3ddc84;
+  background: rgba(61, 220, 132, 0.18);
+}
+.pick-btn.selected .pick-name { color: #3ddc84; }
+.diff-pick { font-weight: 700; letter-spacing: 1px; padding: 8px 18px; }
+.diff-pick.selected { border-color: #ffd23f; background: rgba(255, 210, 63, 0.18); color: #ffd23f; }
+
 #hud {
   position: absolute;
   top: 0;
@@ -95,26 +132,7 @@ html, body {
   align-items: center;
   gap: 8px;
 }
-.team-hp {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-.dot.player { background: #3ddc84; }
-.dot.enemy { background: #ff5d5d; }
-.hp-track {
-  flex: 1;
-  height: 8px;
-  background: rgba(255,255,255,0.12);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.hp-fill { height: 100%; width: 100%; transition: width 0.25s; }
-.hp-fill.player { background: #3ddc84; }
-.hp-fill.enemy { background: #ff5d5d; margin-left: auto; }
-.turn-banner {
+.stage-badge {
   flex: none;
   font-weight: 700;
   font-size: 13px;
@@ -124,20 +142,59 @@ html, body {
   color: #ffd23f;
   white-space: nowrap;
 }
+.progress-track {
+  position: relative;
+  flex: 1;
+  height: 10px;
+  background: rgba(255,255,255,0.12);
+  border-radius: 6px;
+  overflow: visible;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: #3ddc84;
+  border-radius: 6px;
+  transition: width 0.2s;
+}
+.progress-flag {
+  position: absolute;
+  right: -4px;
+  top: -9px;
+  font-size: 14px;
+}
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.dot.player { background: #3ddc84; }
+.dot.enemy { background: #ff5d5d; }
+.hp-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 160px;
+}
+.hp-track {
+  flex: 1;
+  height: 8px;
+  background: rgba(255,255,255,0.12);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.hp-fill { height: 100%; width: 100%; transition: width 0.25s; }
+.hp-fill.player { background: #3ddc84; }
 .hud-mid {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   margin-top: 6px;
 }
-.wind-box, .timer-box {
+.wind-box {
   pointer-events: none;
   background: rgba(0,0,0,0.4);
   border-radius: 6px;
   padding: 3px 9px;
   font-size: 12px;
   color: #c7cde0;
+  flex: none;
 }
-.timer-box { font-weight: 700; color: #ffd23f; }
 
 #controls {
   position: absolute;

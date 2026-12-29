@@ -1,4 +1,4 @@
-// 지렁이 캐릭터
+// 지렁이(누들) 캐릭터
 class Worm {
   constructor(x, y, team, name, noodleKey) {
     this.x = x;
@@ -18,8 +18,11 @@ class Worm {
     this.elevation = Math.PI * 0.42;
     this.aimAngle = 0; // 캔버스 좌표계 실제 발사각(라디안), updateAimAngle()로 계산
     this.updateAimAngle();
-    this.falling = false;
     this.wobble = Math.random() * Math.PI * 2;
+    this.animPhase = 0;
+    // 적 전용 AI 상태
+    this.aiCooldown = 0.6 + Math.random() * 0.6;
+    this.aiActivated = false;
   }
 
   updateAimAngle() {
@@ -27,7 +30,7 @@ class Worm {
   }
 
   get muzzle() {
-    return { x: this.x + Math.cos(this.aimAngle) * 16, y: this.y - 6 + Math.sin(this.aimAngle) * 16 };
+    return { x: this.x + Math.cos(this.aimAngle) * (this.noodle.length + 4), y: this.y - this.noodle.thickness - 4 + Math.sin(this.aimAngle) * (this.noodle.length + 4) };
   }
 
   takeDamage(dmg) {
@@ -37,35 +40,31 @@ class Worm {
 
   update(dt, terrain) {
     if (!this.alive) return;
-    // 중력 + 지형 충돌
+    const moving = Math.abs(this.vx) > 5 || !this.onGround;
+    if (this.onGround && (this._walking)) this.animPhase += dt * 9;
+    else if (!this.onGround) this.animPhase += dt * 4;
+
     this.vy += GRAVITY * dt;
     let nx = this.x + this.vx * dt;
     let ny = this.y + this.vy * dt;
 
-    // 수평 이동: 벽에 막히면 멈춤(튕겨나온 속도도 제거)
     if (!terrain.isSolid(nx, this.y) && !terrain.isSolid(nx, this.y - 8)) {
       this.x = Math.max(WORM_RADIUS, Math.min(terrain.w - WORM_RADIUS, nx));
     } else {
       this.vx = 0;
     }
-    // 수직 이동
     if (terrain.isSolid(this.x, ny + WORM_RADIUS)) {
-      // 바닥에 착지
       let gy = ny;
       while (gy < terrain.h && !terrain.isSolid(this.x, gy + WORM_RADIUS)) gy++;
       this.y = gy;
       this.vy = 0;
       this.onGround = true;
-      this.falling = false;
-      // 착지 마찰: 폭발 넉백으로 생긴 수평 속도를 빠르게 감쇠시켜 영원히 미끄러지지 않게 함
       this.vx *= Math.max(0, 1 - 10 * dt);
       if (Math.abs(this.vx) < 2) this.vx = 0;
     } else {
       this.y = Math.min(terrain.h + 100, ny);
       this.onGround = false;
-      if (this.vy > 40) this.falling = true;
       if (this.y > terrain.h + 60) {
-        // 맵 밖으로 추락 -> 즉사 (누들 타입과 무관하게 확정 사망)
         this.hp = 0;
         this.alive = false;
       }
@@ -73,6 +72,7 @@ class Worm {
   }
 
   tryMove(dir, dt, terrain) {
+    this._walking = true;
     if (!this.onGround) return;
     if (this.facing !== dir) {
       this.facing = dir;
@@ -82,8 +82,6 @@ class Worm {
     const nx = Math.max(WORM_RADIUS, Math.min(terrain.w - WORM_RADIUS, this.x + step));
     const groundNow = terrain.groundHeightAt(nx);
     const curGround = terrain.groundHeightAt(this.x);
-    // 한 칸 정도 턱/경사는 타고 오르내리게: 지면 높이 차가 크지 않고,
-    // 새 위치의 머리 높이에 막힌 게 없으면 이동+스냅
     const climbable = Math.abs(groundNow - curGround) <= 18;
     const headClear = !terrain.isSolid(nx, groundNow - 6) && !terrain.isSolid(nx, groundNow - WORM_RADIUS * 2);
     if (climbable && headClear) {
@@ -92,6 +90,8 @@ class Worm {
     }
   }
 
+  stopWalking() { this._walking = false; }
+
   jump() {
     if (this.onGround) {
       this.vy = WORM_JUMP_VY * this.noodle.jumpMul;
@@ -99,19 +99,25 @@ class Worm {
     }
   }
 
+  // 머리(얼굴) 기준 좌표 - 몸통 길이만큼 전방에 위치
+  get headLocal() {
+    const n = this.noodle;
+    return { x: n.length * 0.55, y: -n.thickness * 0.3 };
+  }
+
   draw(ctx, isActive, t) {
     if (!this.alive) return;
     const colors = TEAM_COLORS[this.team];
     const n = this.noodle;
-    const bodyH = WORM_RADIUS * 2 + n.thickness; // 세로 길이(눕지 않고 서 있는 길이감)
-    const bodyW = n.flatShape ? n.thickness + 10 : n.thickness + 4;
+    const groundY = this.y;
+    const bob = this.onGround ? Math.sin(this.animPhase) * 1.4 : 0;
 
     ctx.save();
-    ctx.translate(this.x, this.y - bodyH / 2 + 1);
+    ctx.translate(this.x, groundY - n.thickness * 0.75 + bob);
 
     if (isActive) {
       ctx.save();
-      ctx.translate(0, -bodyH / 2 - 14);
+      ctx.translate(0, -n.thickness - 20);
       ctx.fillStyle = '#ffd23f';
       ctx.beginPath();
       ctx.moveTo(-6, 0);
@@ -122,48 +128,63 @@ class Worm {
       ctx.restore();
     }
 
-    // 몸통: 누들 타입에 따라 살짝 다른 실루엣(곱슬은 구불구불, 넙적은 넓게)
-    ctx.fillStyle = colors.body;
-    ctx.strokeStyle = colors.dark;
-    ctx.lineWidth = 2;
+    // 몸통(국수 가닥): 꼬리~머리까지 구불구불한 두꺼운 선으로 표현
+    const dir = this.facing;
+    const segs = 9;
+    const waveSpeed = this.onGround && this._walking ? 1 : 0.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = colors.body;
+    ctx.lineWidth = n.thickness;
     ctx.beginPath();
-    if (n.wavy) {
-      const wob = Math.sin((t || 0) * 2 + this.wobble) * 2;
-      ctx.ellipse(0, 0, bodyW / 2 + 1, bodyH / 2, wob * 0.05, 0, Math.PI * 2);
-    } else {
-      ctx.ellipse(0, 0, bodyW / 2, bodyH / 2, 0, 0, Math.PI * 2);
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs; // 0=꼬리 1=머리
+      const lx = dir * (-n.length + u * n.length * 1.15);
+      const waveMix = n.wavy ? 1.7 : 0.75;
+      const ly = Math.sin(u * Math.PI * 2.1 + this.animPhase * waveSpeed + this.wobble) * n.waveAmp * waveMix * (1 - u * 0.35);
+      pts.push({ x: lx, y: ly });
     }
-    ctx.fill();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.stroke();
+    // 테두리(진한 색) 살짝
+    ctx.strokeStyle = colors.dark;
+    ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // 곱슬 누들: 몸통 위에 꼬불꼬불한 선 장식
-    if (n.wavy) {
-      ctx.strokeStyle = colors.dark;
-      ctx.lineWidth = 1.5;
+    // 넙적한 누들: 몸통 위에 리본 하이라이트
+    if (n.flatShape) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+      ctx.lineWidth = Math.max(1, n.thickness * 0.3);
       ctx.beginPath();
-      for (let i = -2; i <= 2; i++) {
-        const yy = (i / 2) * (bodyH / 2 - 2);
-        ctx.moveTo(-bodyW / 2 + 1, yy);
-        ctx.quadraticCurveTo(0, yy - 3, bodyW / 2 - 1, yy);
-      }
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y - n.thickness * 0.15) : ctx.lineTo(p.x, p.y - n.thickness * 0.15)));
       ctx.stroke();
     }
 
-    // 눈 (귀여움 포인트)
-    const eyeDir = this.facing;
+    // 머리(얼굴) - 맨 앞쪽 끝에 약간 더 두꺼운 동그라미 + 눈
+    const head = pts[pts.length - 1];
+    const headR = n.thickness * 0.62 + 2.4;
+    ctx.fillStyle = colors.body;
+    ctx.strokeStyle = colors.dark;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, headR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.fillStyle = '#1a1a1a';
     ctx.beginPath();
-    ctx.arc(eyeDir * bodyW * 0.22, -bodyH * 0.12, 1.6, 0, Math.PI * 2);
-    ctx.arc(eyeDir * bodyW * 0.22, bodyH * 0.1, 1.6, 0, Math.PI * 2);
+    ctx.arc(head.x + dir * headR * 0.35, head.y - headR * 0.25, 1.7, 0, Math.PI * 2);
+    ctx.arc(head.x + dir * headR * 0.35, head.y + headR * 0.2, 1.7, 0, Math.PI * 2);
     ctx.fill();
 
-    // 조준 중인 무기(막대)
+    // 조준 중인 방향(가늘고 긴 가이드선)
     if (isActive) {
-      ctx.strokeStyle = colors.dark;
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(0, -2);
-      ctx.lineTo(Math.cos(this.aimAngle) * 18, -2 + Math.sin(this.aimAngle) * 18);
+      ctx.moveTo(head.x, head.y);
+      ctx.lineTo(head.x + Math.cos(this.aimAngle) * 20, head.y + Math.sin(this.aimAngle) * 20);
       ctx.stroke();
     }
     ctx.restore();
@@ -171,7 +192,7 @@ class Worm {
     // 이름/체력바
     const barW = 34;
     const bx = this.x - barW / 2;
-    const by = this.y - bodyH - 20;
+    const by = this.y - n.thickness * 2 - 26;
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(bx - 1, by - 13, barW + 2, 15);
     ctx.fillStyle = '#fff';
@@ -225,12 +246,9 @@ class Projectile {
 
     if (terrain.isSolid(nx, ny)) {
       if (this.weapon.bounce) {
-        // 표면 노멀을 간단히 추정: 수직 반사만 처리(충분히 Worms스러움)
         const hitTop = terrain.isSolid(this.x, ny) && !terrain.isSolid(this.x, this.y);
         if (hitTop) this.vy = -this.vy * this.weapon.bounce;
         else this.vx = -this.vx * this.weapon.bounce;
-        this.x = this.x;
-        this.y = this.y;
         return null;
       }
       this.alive = false;
@@ -286,4 +304,47 @@ class Explosion {
     ctx.fill();
     ctx.restore();
   }
+}
+
+// 결승 깃발
+class Flag {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.t = 0;
+  }
+  update(dt) { this.t += dt; }
+  draw(ctx) {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.strokeStyle = '#c7cde0';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 2);
+    ctx.lineTo(0, -58);
+    ctx.stroke();
+    const wave = Math.sin(this.t * 3) * 4;
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath();
+    ctx.moveTo(0, -58);
+    ctx.quadraticCurveTo(14 + wave, -54, 28, -46);
+    ctx.quadraticCurveTo(14 + wave, -42, 0, -38);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#a97e00';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }

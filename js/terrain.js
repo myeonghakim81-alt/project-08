@@ -17,7 +17,7 @@ class Terrain {
 
   _generateHeightline() {
     // 중점 변위(midpoint displacement)로 자연스러운 언덕 모양 생성
-    const n = 9; // 2^n + 1 지점
+    const n = this.w > 3200 ? 12 : this.w > 1800 ? 11 : 9; // 2^n + 1 지점
     const size = Math.pow(2, n);
     const pts = new Float32Array(size + 1);
     const baseline = this.h * 0.55;
@@ -121,8 +121,25 @@ class Terrain {
     this._refreshSolidMap();
   }
 
-  draw(ctx) {
-    ctx.drawImage(this.canvas, 0, 0);
+  draw(ctx, camX, viewW) {
+    const sx = Math.max(0, Math.floor(camX));
+    const sw = Math.min(this.w - sx, Math.ceil(viewW) + 2);
+    ctx.drawImage(this.canvas, sx, 0, sw, this.h, sx - camX, 0, sw, this.h);
+  }
+
+  // 특정 구간을 평탄하게 고정(스폰/깃발 지점용). 가장자리는 부드럽게 블렌드.
+  flattenRange(x0, x1, targetY, margin) {
+    margin = margin == null ? 60 : margin;
+    const a0 = Math.max(0, Math.floor(x0 - margin));
+    const a1 = Math.min(this.w - 1, Math.ceil(x1 + margin));
+    for (let x = a0; x <= a1; x++) {
+      let blend = 1;
+      if (x < x0) blend = 1 - Math.min(1, (x0 - x) / margin);
+      else if (x > x1) blend = 1 - Math.min(1, (x - x1) / margin);
+      this.heightline[x] = this.heightline[x] * (1 - blend) + targetY * blend;
+    }
+    this._draw();
+    this._refreshSolidMap();
   }
 }
 
