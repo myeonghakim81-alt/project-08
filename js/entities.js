@@ -195,12 +195,12 @@ class Worm {
       ctx.stroke();
     }
 
-    // 머리(얼굴) - 맨 앞쪽 끝에 약간 더 두꺼운 동그라미 + 눈
+    // 머리(얼굴) - 작은 화면에서도 또렷하게 보이도록 넉넉한 "치비" 비율로
     const head = pts[pts.length - 1];
-    const headR = n.thickness * 0.62 + 2.4;
+    const headR = n.thickness * 0.78 + 3.6;
     ctx.fillStyle = colors.body;
     ctx.strokeStyle = colors.dark;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.7;
     ctx.beginPath();
     ctx.arc(head.x, head.y, headR, 0, Math.PI * 2);
     ctx.fill();
@@ -212,31 +212,65 @@ class Worm {
     ctx.arc(head.x - dir * headR * 0.25, head.y + headR * 0.3, headR * 0.3, 0, Math.PI * 2);
     ctx.fill();
 
-    // 눈(흰자+눈동자+하이라이트)
+    // 윤기나는 하이라이트(삶은 면발 특유의 광택)
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(head.x - dir * headR * 0.1, head.y - headR * 0.5, headR * 0.3, headR * 0.16, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 눈썹(팀마다 표정 차이: 플레이어는 또렷또렷, 적은 살짝 사나운 느낌)
     const eyeX = head.x + dir * headR * 0.4;
+    const browTilt = this.team === 'enemy' ? -1 : 1;
+    ctx.strokeStyle = colors.dark;
+    ctx.lineWidth = 1.3;
+    ctx.lineCap = 'round';
+    [-1, 1].forEach((s) => {
+      const ey = head.y + s * headR * 0.32;
+      ctx.beginPath();
+      ctx.moveTo(eyeX - headR * 0.32, ey - headR * 0.42 - s * browTilt * headR * 0.12);
+      ctx.lineTo(eyeX + headR * 0.32, ey - headR * 0.42 + s * browTilt * headR * 0.12);
+      ctx.stroke();
+    });
+
+    // 눈(흰자+눈동자+하이라이트) - 작아도 또렷하게 보이도록 머리 크기에 비례
+    const eyeR = Math.max(2.4, headR * 0.34);
     [-1, 1].forEach((s) => {
       const ey = head.y + s * headR * 0.32;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(eyeX, ey, 2.6, 0, Math.PI * 2);
+      ctx.arc(eyeX, ey, eyeR, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#1a1a1a';
       ctx.beginPath();
-      ctx.arc(eyeX + dir * 0.6, ey, 1.5, 0, Math.PI * 2);
+      ctx.arc(eyeX + dir * eyeR * 0.25, ey, eyeR * 0.58, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
       ctx.beginPath();
-      ctx.arc(eyeX + dir * 0.9, ey - 0.6, 0.6, 0, Math.PI * 2);
+      ctx.arc(eyeX + dir * eyeR * 0.4, ey - eyeR * 0.25, eyeR * 0.22, 0, Math.PI * 2);
       ctx.fill();
     });
 
-    // 조준 중인 방향(가늘고 긴 가이드선)
+    // 입(작은 미소/앙다문 입)
+    ctx.strokeStyle = colors.dark;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    const mouthX = head.x + dir * headR * 0.55;
+    const mouthY = head.y + headR * 0.05;
+    if (this.team === 'enemy') {
+      ctx.moveTo(mouthX - dir * 2.5, mouthY + 1.2);
+      ctx.lineTo(mouthX + dir * 2.5, mouthY - 1.2);
+    } else {
+      ctx.arc(mouthX, mouthY - 1, 2.6, 0.15 * Math.PI, 0.85 * Math.PI);
+    }
+    ctx.stroke();
+
+    // 조준 중인 방향(가이드선) - 얼굴을 가리지 않도록 머리 바깥에서 시작, 얇고 은은하게
     if (isActive) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(head.x, head.y);
-      ctx.lineTo(head.x + Math.cos(this.aimAngle) * 20, head.y + Math.sin(this.aimAngle) * 20);
+      ctx.moveTo(head.x + Math.cos(this.aimAngle) * (headR + 2), head.y + Math.sin(this.aimAngle) * (headR + 2));
+      ctx.lineTo(head.x + Math.cos(this.aimAngle) * (headR + 16), head.y + Math.sin(this.aimAngle) * (headR + 16));
       ctx.stroke();
     }
     ctx.restore();
