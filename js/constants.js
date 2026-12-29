@@ -50,6 +50,15 @@ const TEAM_COLORS = {
   enemy: { body: '#ff5d5d', dark: '#7a1818' },
 };
 
+// 몸통 자체는 팀 색이 아니라 실제 면발 색(크림/황금색)으로: 팀 구분은 머리띠·이름표·체력바로.
+const NOODLE_BASE = { fill: '#f3d89a', dark: '#c99c4e', glossy: 'rgba(255,255,255,0.55)' };
+
+// 갈고리(그래플링 훅)
+const GRAPPLE_SPEED = 900;
+const GRAPPLE_MAX_LENGTH = 420;
+const GRAPPLE_PULL_SPEED = 360;
+const GRAPPLE_SWING_ACCEL = 900;
+
 const WORM_MAX_HP = 100;
 
 // 적 AI(실시간 고정 포지션 "누들 터렛")

@@ -238,6 +238,7 @@ html, body {
   align-items: center;
 }
 .ctrl-fire { flex-direction: column; align-items: stretch; min-width: 130px; }
+.ctrl-aim { flex-wrap: wrap; max-width: 130px; }
 .pad-btn {
   background: rgba(20, 26, 44, 0.85);
   border: 1px solid #3a4568;

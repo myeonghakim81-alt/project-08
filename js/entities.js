@@ -129,7 +129,6 @@ class Worm {
     const colors = TEAM_COLORS[this.team];
     const n = this.noodle;
     const groundY = this.y;
-    const bob = this.onGround ? Math.sin(this.animPhase) * 1.4 : 0;
 
     // 바닥 그림자
     ctx.save();
@@ -141,11 +140,12 @@ class Worm {
     ctx.restore();
 
     ctx.save();
-    ctx.translate(this.x, groundY - n.thickness * 0.75 + bob);
+    // 바닥에 붙어 있도록 원점을 지표면에 그대로 둔다(예전엔 위로 들뜨는 오프셋+아이들 bob 때문에 붕 떠보였음)
+    ctx.translate(this.x, groundY);
 
     if (isActive) {
       ctx.save();
-      ctx.translate(0, -n.thickness - 20);
+      ctx.translate(0, -n.thickness - 22);
       ctx.fillStyle = '#ffd23f';
       ctx.beginPath();
       ctx.moveTo(-6, 0);
@@ -156,55 +156,85 @@ class Worm {
       ctx.restore();
     }
 
-    // 몸통(국수 가닥): 꼬리~머리까지 구불구불한 두꺼운 선으로 표현
+    // 몸통(국수 가닥): 꼬리는 가늘고 머리 쪽은 굵게 점점 두꺼워지는 "면발 한 가닥" 형태.
+    // 바닥에 닿는 중심선을 기준으로 위로만 구불거려서(항상 음수) 떠 보이지 않게 한다.
     const dir = this.facing;
     const segs = 9;
     const waveSpeed = this.onGround && this._walking ? 1 : 0.4;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = colors.body;
-    ctx.lineWidth = n.thickness;
-    ctx.beginPath();
+    const waveMix = n.wavy ? 1.7 : 0.75;
     const pts = [];
     for (let i = 0; i <= segs; i++) {
       const u = i / segs; // 0=꼬리 1=머리
       const lx = dir * (-n.length + u * n.length * 1.15);
-      const waveMix = n.wavy ? 1.7 : 0.75;
-      const ly = Math.sin(u * Math.PI * 2.1 + this.animPhase * waveSpeed + this.wobble) * n.waveAmp * waveMix * (1 - u * 0.35);
-      pts.push({ x: lx, y: ly });
+      const r = n.thickness * (0.42 + 0.58 * u);
+      const waveUp = (0.5 + 0.5 * Math.sin(u * Math.PI * 2.1 + this.animPhase * waveSpeed + this.wobble)) * n.waveAmp * waveMix * (1 - u * 0.35);
+      const ly = -r * 0.9 - waveUp;
+      pts.push({ x: lx, y: ly, r });
     }
-    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-    ctx.stroke();
-    // 테두리(진한 색) 살짝
-    ctx.strokeStyle = colors.dark;
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    // 윤기(하이라이트) - 몸통 위쪽을 따라 가늘게
-    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-    ctx.lineWidth = Math.max(1, n.thickness * 0.22);
-    ctx.beginPath();
-    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y - n.thickness * 0.28) : ctx.lineTo(p.x, p.y - n.thickness * 0.28)));
-    ctx.stroke();
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const strokeSegments = (color, widthScale, yOffset) => {
+      ctx.strokeStyle = color;
+      for (let i = 0; i < pts.length - 1; i++) {
+        ctx.lineWidth = Math.max(0.6, (pts[i].r + pts[i + 1].r) * widthScale);
+        ctx.beginPath();
+        ctx.moveTo(pts[i].x, pts[i].y + (yOffset || 0));
+        ctx.lineTo(pts[i + 1].x, pts[i + 1].y + (yOffset || 0));
+        ctx.stroke();
+      }
+    };
+    strokeSegments(NOODLE_BASE.fill, 1);
+    strokeSegments(NOODLE_BASE.dark, 0.18); // 테두리
+    strokeSegments(NOODLE_BASE.glossy, 0.26, -n.thickness * 0.3); // 윤기 하이라이트
 
     // 넙적한 누들: 몸통 위에 리본 하이라이트
     if (n.flatShape) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-      ctx.lineWidth = Math.max(1, n.thickness * 0.3);
-      ctx.beginPath();
-      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y - n.thickness * 0.15) : ctx.lineTo(p.x, p.y - n.thickness * 0.15)));
-      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      for (let i = 0; i < pts.length - 1; i++) {
+        ctx.lineWidth = Math.max(1, (pts[i].r + pts[i + 1].r) * 0.3);
+        ctx.beginPath();
+        ctx.moveTo(pts[i].x, pts[i].y - n.thickness * 0.15);
+        ctx.lineTo(pts[i + 1].x, pts[i + 1].y - n.thickness * 0.15);
+        ctx.stroke();
+      }
     }
 
     // 머리(얼굴) - 작은 화면에서도 또렷하게 보이도록 넉넉한 "치비" 비율로
     const head = pts[pts.length - 1];
     const headR = n.thickness * 0.78 + 3.6;
-    ctx.fillStyle = colors.body;
-    ctx.strokeStyle = colors.dark;
+    ctx.fillStyle = NOODLE_BASE.fill;
+    ctx.strokeStyle = NOODLE_BASE.dark;
     ctx.lineWidth = 1.7;
     ctx.beginPath();
     ctx.arc(head.x, head.y, headR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    // 머리띠(팀 색 액세서리) - 몸 전체를 팀 색으로 칠하는 대신 이걸로 아군/적 구분
+    const bandY = head.y - headR * 0.1;
+    ctx.strokeStyle = colors.body;
+    ctx.lineWidth = headR * 0.42;
+    ctx.beginPath();
+    ctx.moveTo(head.x - headR * 0.95, bandY);
+    ctx.lineTo(head.x + headR * 0.95, bandY);
+    ctx.stroke();
+    ctx.strokeStyle = colors.dark;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(head.x - headR * 0.95, bandY - headR * 0.21);
+    ctx.lineTo(head.x + headR * 0.95, bandY - headR * 0.21);
+    ctx.moveTo(head.x - headR * 0.95, bandY + headR * 0.21);
+    ctx.lineTo(head.x + headR * 0.95, bandY + headR * 0.21);
+    ctx.stroke();
+    // 머리띠 매듭(뒤쪽으로 펄럭)
+    ctx.fillStyle = colors.body;
+    ctx.beginPath();
+    ctx.moveTo(head.x - dir * headR * 0.95, bandY - headR * 0.2);
+    ctx.lineTo(head.x - dir * headR * 1.5, bandY - headR * 0.05 + Math.sin(this.wobble + (t || 0) * 2) * 1.5);
+    ctx.lineTo(head.x - dir * headR * 0.95, bandY + headR * 0.2);
+    ctx.closePath();
+    ctx.fill();
 
     // 볼 터치(귀여움 추가)
     ctx.fillStyle = 'rgba(255,120,140,0.35)';
@@ -221,7 +251,7 @@ class Worm {
     // 눈썹(팀마다 표정 차이: 플레이어는 또렷또렷, 적은 살짝 사나운 느낌)
     const eyeX = head.x + dir * headR * 0.4;
     const browTilt = this.team === 'enemy' ? -1 : 1;
-    ctx.strokeStyle = colors.dark;
+    ctx.strokeStyle = NOODLE_BASE.dark;
     ctx.lineWidth = 1.3;
     ctx.lineCap = 'round';
     [-1, 1].forEach((s) => {
@@ -251,7 +281,7 @@ class Worm {
     });
 
     // 입(작은 미소/앙다문 입)
-    ctx.strokeStyle = colors.dark;
+    ctx.strokeStyle = NOODLE_BASE.dark;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     const mouthX = head.x + dir * headR * 0.55;

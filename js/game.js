@@ -47,6 +47,7 @@
     weaponKey: 'bazooka',
     charging: false,
     charge: 0,
+    grapple: null, // {anchorX, anchorY}
   };
 
   // ---------- 타이틀 화면: 누들/난이도 선택 ----------
@@ -131,6 +132,7 @@
     game.weaponKey = 'bazooka';
     game.charging = false;
     game.charge = 0;
+    game.grapple = null;
     updateWeaponUI();
   }
 
@@ -234,6 +236,43 @@
     tutorialHint.classList.add('hidden');
   }
 
+  // ---------- 갈고리(그래플링 훅): 미사일로 땅이 파인 틈을 건너가는 용도 ----------
+  // 무기 조준각(위쪽 방향만 가능)을 그대로 쓰면 평평한 구덩이 건너편처럼 "조준선상에
+  // 아무 장애물도 없는" 흔한 상황에서 전혀 안 걸린다. 그래서 조준각과 무관하게, 바라보는
+  // 방향으로 착지 가능한 가장 가까운 지점을 직접 지형에서 찾는다(구덩이 바닥은 건너뛴다).
+  function findGrappleTarget(p, terrain) {
+    const dir = p.facing;
+    for (let d = 48; d <= GRAPPLE_MAX_LENGTH; d += 10) {
+      const x = p.x + dir * d;
+      if (x < WORM_RADIUS || x > terrain.w - WORM_RADIUS) break;
+      const surf = terrain.localSurfaceNear(x, p.y, 260);
+      if (surf == null) continue; // 범위 안에 지형이 전혀 없음(구덩이 한복판) - 계속 더 멀리 탐색
+      if (surf - p.y > 140) continue; // 너무 깊은 구덩이 바닥 - 그냥 지나쳐서 반대편 턱을 찾는다
+      return { x, y: surf };
+    }
+    return null;
+  }
+  function fireGrapple() {
+    if (game.state !== 'PLAYING' || game.grapple) return;
+    const target = findGrappleTarget(game.player, game.terrain);
+    if (!target) return;
+    game.grapple = { anchorX: target.x, anchorY: target.y - 4 };
+    game.player.onGround = false; // 바로 당겨지기 시작하도록
+  }
+  function releaseGrapple() { game.grapple = null; }
+
+  function updateGrapple(dt) {
+    if (!game.grapple) return;
+    const p = game.player;
+    if (p.onGround) { game.grapple = null; return; }
+    const dx = game.grapple.anchorX - p.x;
+    const dy = game.grapple.anchorY - p.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < WORM_RADIUS + 8) { game.grapple = null; return; }
+    p.vx = (dx / dist) * GRAPPLE_PULL_SPEED;
+    p.vy = (dy / dist) * GRAPPLE_PULL_SPEED;
+  }
+
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     if (e.code === 'ArrowLeft') held.left = true;
@@ -242,6 +281,7 @@
     if (e.code === 'KeyW') held.aimUp = true;
     if (e.code === 'KeyS') held.aimDown = true;
     if (e.code === 'KeyQ') doWeaponSwitch();
+    if (e.code === 'KeyE') fireGrapple();
     if (e.code === 'Space') { e.preventDefault(); startCharge(); }
   });
   window.addEventListener('keyup', (e) => {
@@ -249,6 +289,7 @@
     if (e.code === 'ArrowRight') held.right = false;
     if (e.code === 'KeyW') held.aimUp = false;
     if (e.code === 'KeyS') held.aimDown = false;
+    if (e.code === 'KeyE') releaseGrapple();
     if (e.code === 'Space') releaseFire();
   });
 
@@ -267,6 +308,7 @@
   bindHold(document.getElementById('btn-aim-down'), () => (held.aimDown = true), () => (held.aimDown = false));
   bindHold(weaponBtn, doWeaponSwitch);
   bindHold(document.getElementById('btn-fire'), startCharge, releaseFire);
+  bindHold(document.getElementById('btn-grapple'), fireGrapple, releaseGrapple);
 
   // 데스크톱: 마우스로 바로 조준 + 클릭(혹은 스페이스)으로 발사 — 훨씬 직관적인 조작
   canvas.addEventListener('pointermove', (ev) => {
@@ -278,6 +320,10 @@
   });
   canvas.addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'mouse') startCharge(); });
   window.addEventListener('pointerup', (ev) => { if (ev.pointerType === 'mouse') releaseFire(); });
+  // 오른쪽 클릭 = 갈고리 (데스크톱)
+  canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  canvas.addEventListener('pointerdown', (ev) => { if (ev.pointerType === 'mouse' && ev.button === 2) fireGrapple(); });
+  window.addEventListener('pointerup', (ev) => { if (ev.pointerType === 'mouse' && ev.button === 2) releaseGrapple(); });
 
   const AIM_SPEED = 1.7;
   function inputTick(dt) {
@@ -295,6 +341,7 @@
   function update(dt) {
     if (game.state !== 'PLAYING') return;
     inputTick(dt);
+    updateGrapple(dt);
 
     game.player.update(dt, game.terrain);
     game.enemies.forEach((en) => en.update(dt, game.terrain));
@@ -392,6 +439,22 @@
     game.terrain.draw(ctx, game.camera.x, CANVAS_W);
     game.flag.draw(ctx);
     game.enemies.forEach((en) => en.draw(ctx, false));
+    if (game.grapple) {
+      const p = game.player;
+      ctx.save();
+      ctx.strokeStyle = '#d8b878';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - p.noodle.thickness - 4);
+      ctx.lineTo(game.grapple.anchorX, game.grapple.anchorY);
+      ctx.stroke();
+      ctx.fillStyle = '#8a8a8a';
+      ctx.beginPath();
+      ctx.arc(game.grapple.anchorX, game.grapple.anchorY, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
     game.player.draw(ctx, true);
     game.projectiles.forEach((p) => p.draw(ctx));
     game.explosions.forEach((ex) => ex.draw(ctx));
